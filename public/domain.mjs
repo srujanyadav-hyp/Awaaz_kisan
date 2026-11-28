@@ -3,6 +3,7 @@ export const crops = {
   onion: { en: 'Onion', te: 'ఉల్లిపాయ', api: 'Onion', aliases: ['onions', 'onion', 'pyaaz', 'ullipaya', 'ullipayalu', 'ఉల్లిపాయ', 'ఉల్లిగడ్డ'] },
   chilli: { en: 'Green chilli', te: 'పచ్చి మిరప', api: 'Green Chilli', aliases: ['green chillies', 'green chilies', 'green chilli', 'green chili', 'pachi mirapa', 'pachi mirchi', 'పచ్చి మిరప', 'పచ్చి మిర్చి', 'పచ్చిమిరప'] },
   potato: { en: 'Potato', te: 'బంగాళాదుంప', api: 'Potato', aliases: ['potato', 'potatoes', 'aloo', 'bangaladumpa', 'బంగాళాదుంప', 'ఆలుగడ్డ'] },
+  carrot: { en: 'Carrot', te: 'క్యారెట్', api: 'Carrot', aliases: ['carrot', 'carrots', 'gajar', 'gaajar', 'క్యారెట్', 'కారెట్', 'గాజర్'] },
   brinjal: { en: 'Brinjal', te: 'వంకాయ', api: 'Brinjal', aliases: ['brinjal', 'eggplant', 'vankaya', 'వంకాయ'] },
   okra: { en: 'Okra', te: 'బెండకాయ', api: 'Bhindi(Ladies Finger)', aliases: ['okra', 'bhindi', 'ladies finger', 'bendakaya', 'బెండకాయ'] },
   cabbage: { en: 'Cabbage', te: 'క్యాబేజీ', api: 'Cabbage', aliases: ['cabbage', 'క్యాబేజీ', 'క్యాబేజి', 'క్యాబేజ'] },

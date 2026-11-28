@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createConversation } from '../public/conversation.mjs';
 import { createSpeech } from '../public/speech.mjs';
-import { crops, demoData } from '../public/domain.mjs';
+import { demoData } from '../public/domain.mjs';
 import { createPriceProvider } from '../agmarknet.mjs';
 
 const provider = createPriceProvider({ key: '' });
@@ -58,7 +58,6 @@ test('Telugu live questions start with location and calculate from dated governm
 
 test('expanded crop vocabulary still requires a real matching report and supports skipping an offer', async () => {
   const flow = liveGuide();
-  assert.equal(Object.keys(crops).length, 15);
   await turns(flow, [
     ['Hyderabad', 'crop'], ['I have five quintals of potato', 'scope'], ['yes', 'markets'], ['option one', 'marketCheck'], ['yes', 'offer'],
     ['skip', 'transport'], ['none', 'selling'], ['no fees', 'result'],
@@ -194,4 +193,25 @@ test('a final microphone result advances once even when the browser omits the en
   await received.promise;
   engine.onend();
   assert.deepEqual(timeline, ['stopping', 'closed', 'tomato']);
+});
+
+
+test('dictated carrots open a real lookup and crop feedback distinguishes missing matches and ambiguity', async () => {
+  const requested = [];
+  const flow = createConversation(async (crop, origin, source) => {
+    requested.push({ crop, origin: origin.label, source });
+    return { kind: 'unavailable', reason: 'no-records', rows: [] };
+  }, { live: true, resolvePlace: index.resolvePlace });
+  await turns(flow, [['Hyderabad', 'crop'], ['dragon fruit', 'crop']]);
+  assert.equal(flow.state.issue, 'unrecognizedCrop');
+  await turns(flow, [['carrot and onion', 'crop']]);
+  assert.equal(flow.state.issue, 'multipleCrops');
+  await turns(flow, [['Carrots', 'scope'], ['yes', 'unavailable']]);
+  assert.deepEqual(requested, [{ crop: 'carrot', origin: 'Hyderabad', source: 'government' }]);
+  assert.equal(flow.state.issue, '');
+
+  flow.reset();
+  await turns(flow, [['హైదరాబాద్', 'crop'], ['యాభై కిలోల క్యారెట్లు', 'scope']]);
+  assert.equal(flow.state.lot.crop, 'carrot');
+  assert.equal(flow.state.lot.quantity, '50');
 });

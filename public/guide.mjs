@@ -85,7 +85,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
       },
     })[stage]?.() ?? T[stage];
     const feedback = !issue ? '' : ({
-      crop: tour ? T.cropHelp : T.liveCropHelp, region: T.liveRegionHelp, confirm: T.scopeHelp, reference: T.reference,
+      unrecognizedCrop: tour ? T.cropHelp : T.unrecognizedCrop, multipleCrops: T.multipleCrops, region: T.liveRegionHelp, confirm: T.scopeHelp, reference: T.reference,
       chooseMarket: T.chooseMarket, unknown: T.unknown,
       offer: T.offerHelp, quantity: T.quantityHelp,
     })[issue] || T.amountHelp;

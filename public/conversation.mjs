@@ -194,6 +194,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     }
     const { stage, lot, row, options } = state;
     const parsed = interpretTranscript(raw);
+    const cropIssue = parsed.issues.crop ? 'multipleCrops' : 'unrecognizedCrop';
     if (live && stage === 'region') {
       const origin = resolvePlace(raw);
       if (origin) setOrigin(origin);
@@ -201,7 +202,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
       return '';
     }
     if (live && stage === 'crop' && !state.editing) {
-      if (!parsed.lot.crop || parsed.issues.crop) { state.issue = 'crop'; return ''; }
+      if (!parsed.lot.crop || parsed.issues.crop) { state.issue = cropIssue; return ''; }
       for (const field of ['crop', 'quantity', 'offer']) {
         if (!parsed.lot[field] || parsed.issues[field]) continue;
         state.lot[field] = parsed.lot[field];
@@ -222,7 +223,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
       if (validateLot(next).quantity) next.quantity = '';
       state.lot = next;
       state.stage = !next.crop ? 'crop' : !next.region ? 'region' : 'scope';
-      if (state.stage === stage) state.issue = stage;
+      if (state.stage === stage) state.issue = stage === 'crop' ? cropIssue : stage;
       return '';
     }
     if (stage === 'scope') {
@@ -306,7 +307,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
         const value = moneyAnswer(text) ?? (!update.issues.length ? update.values[stage] ?? update.costs[stage] : null);
         if (value != null) changes = { [stage]: value };
       }
-      if (!changes) { state.issue = stage; return ''; }
+      if (!changes) { state.issue = stage === 'crop' ? cropIssue : stage; return ''; }
       if (state.editing) {
         state.stage = state.editing;
         state.editing = '';
