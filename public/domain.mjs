@@ -14,10 +14,17 @@ const commonCrops = {
   banana: { en: 'Banana', te: 'అరటిపండు', api: 'Banana', aliases: ['banana', 'bananas', 'arati pandu', 'అరటిపండు', 'అరటి'] },
   groundnut: { en: 'Groundnut', te: 'వేరుశెనగ', api: 'Groundnut', aliases: ['groundnut', 'groundnuts', 'peanut', 'peanuts', 'verusenaga', 'వేరుశెనగ', 'వేరుశనగ', 'పల్లీలు'] },
   maize: { en: 'Maize', te: 'మొక్కజొన్న', api: 'Maize', aliases: ['maize', 'corn', 'mokkajonna', 'మొక్కజొన్న', 'మక్కజొన్న'] },
-  paddy: { en: 'Paddy', te: 'వరి', api: 'Paddy(Dhan)(Common)', aliases: ['paddy', 'dhan', 'vari', 'వరి', 'వడ్లు', 'ధాన్యం'] },
+  paddy: { en: 'Common paddy', te: 'వరి', api: 'Paddy(Dhan)(Common)', aliases: ['paddy', 'common paddy', 'dhan', 'vari', 'vadlu', 'వరి', 'వడ్లు', 'ధాన్యం',
+    'unmilled rice', 'un-milled rice', 'unhulled rice', 'un-hulled rice', 'unhusked rice', 'un-husked rice', 'rough rice', 'rice with the husk', 'rice with husk', 'rice paddy', 'paddy rice'] },
   chickpea: { en: 'Chickpea', te: 'శనగలు', api: 'Bengal Gram(Gram)(Whole)', aliases: ['chickpea', 'chickpeas', 'bengal gram', 'chana', 'senagalu', 'శనగలు', 'సెనగలు'] },
   moong: { en: 'Green gram', te: 'పెసలు', api: 'Green Gram (Moong)(Whole)', aliases: ['green gram', 'moong', 'mung bean', 'mung beans', 'pesalu', 'పెసలు'] },
   cotton: { en: 'Cotton', te: 'పత్తి', api: 'Cotton', aliases: ['cotton', 'pathi', 'పత్తి'] },
+  'crop-3': { en: 'Milled rice', te: 'బియ్యం', api: 'Rice', aliases: ['milled rice', 'hulled rice', 'dehusked rice', 'polished rice',
+    'rice without the husk', 'rice without husk', 'rice with no husk', 'rice with the husk off', 'rice with husk off',
+    'rice with the husk removed', 'rice with husk removed'] },
+  'crop-343': { en: 'Basmati paddy', te: 'బాస్మతి వడ్లు', api: 'Paddy(Dhan)(Basmati)', aliases: ['basmati paddy', 'బాస్మతి వడ్లు', 'బాస్మతి వరి'] },
+  'crop-620': { en: 'Grade A paddy', te: 'గ్రేడ్ ఏ వడ్లు', api: 'Paddy(Fine/Superfine/Grade A)', aliases: ['grade a paddy', 'grade a rice with husk', 'fine paddy', 'superfine paddy', 'గ్రేడ్ ఏ వడ్లు', 'గ్రేడ్ ఏ వరి'] },
+  'crop-569': { en: 'Basmati rice', te: 'బాస్మతి బియ్యం', api: 'Basmati Rice', aliases: ['basmati milled rice', 'బాస్మతి బియ్యం'] },
 };
 
 const commodityKey = name => name.toLowerCase().replace(/[^a-z0-9]/gu, '');
@@ -189,8 +196,13 @@ function cropMentions(input) {
   const longest = matches.filter(match => !matches.some(other =>
     other.start <= match.start && other.end >= match.end &&
     (other.start < match.start || other.end > match.end)));
-  return [...new Set(longest.filter(({ start, end }) => words[start - 1] !== 'not' &&
-    !/^(?:కాదు|వద్దు)/u.test(words[end + 1] || '')).flatMap(({ ids }) => [...ids]))];
+  const active = longest.filter(({ start, end }) => words[start - 1] !== 'not' &&
+    !/^(?:కాదు|వద్దు)/u.test(words[end + 1] || ''));
+  const ids = [...new Set(active.flatMap(match => [...match.ids]))];
+  const cropNeedsType = (ids.length === 2 && ids.includes('paddy') && ids.includes('crop-3')) ||
+    (ids.length === 1 && ids[0] === 'crop-3' &&
+      active.every(({ start, end }) => start === end && words[start] === 'rice'));
+  return { ids, cropNeedsType };
 }
 
 export function interpretTranscript(raw) {
@@ -223,7 +235,7 @@ export function interpretTranscript(raw) {
         /(?:[–−-]\s*|\d+\s+to\s+|\b(?:negative|minus)\s+)$/u.test(prefix)) continue;
     quantities.set(match[1] + '/' + qtyUnits[match[2]], [match[1], qtyUnits[match[2]]]);
   }
-  const cropMatches = cropMentions(text);
+  const { ids: cropMatches, cropNeedsType } = cropMentions(text);
   const areas = mentions(regions, text);
   const [quantity = '', quantityUnit = 'kg'] = quantities.size === 1 ? quantities.values().next().value : [];
   const [offer = '', offerUnit = 'kg'] = offers.size === 1 ? offers.values().next().value : [];
@@ -233,7 +245,7 @@ export function interpretTranscript(raw) {
   if (quantities.size > 1) issues.quantity = 'ambiguous';
   if (offers.size > 1) issues.offer = 'ambiguous';
   if (!quantity && /\b(?:bags?|baskets?|crates?)\b|బస్తా|బుట్ట/u.test(text)) issues.quantity = 'unsupportedWeight';
-  return { issues, lot: { crop: cropMatches.length === 1 ? cropMatches[0] : '', region: areas.length === 1 ? areas[0] : '',
+  return { issues, cropNeedsType, lot: { crop: cropMatches.length === 1 ? cropMatches[0] : '', region: areas.length === 1 ? areas[0] : '',
     quantity, quantityUnit, offer, offerUnit, localCosts: '' } };
 }
 

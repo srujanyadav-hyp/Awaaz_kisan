@@ -69,8 +69,9 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const visible = ['markets', 'marketChoice'].includes(stage) ? list.slice(page * 3, page * 3 + 3) : [];
     const source = tour ? T.demo : !data || data.kind === 'unavailable' || !['markets', 'marketChoice', 'marketCheck', 'result'].includes(stage) ? '' :
       { demo: T.demo, official: L.officialTitle, cached: L.cachedTitle, snapshot: L.archiveTitle }[data.kind];
+    const unavailableReason = data?.rows.length ? 'outside-radius' : data?.reason;
     const emptyResult = stage === 'unavailable' && !tour ? T.nearbyUnavailable(
-      data?.rows.length ? 'outside-radius' : data?.reason, radius, crops[lot.crop][lang()]) : null;
+      unavailableReason, radius, crops[lot.crop][lang()], lot.crop === 'crop-3') : null;
     const question = findingLocation ? T.findingLocation : ({
       scope: () => T.scope(crops[lot.crop][lang()], tour ? regions[lot.region][lang()] : placeName(origin)),
       region: () => T.askLocation,
@@ -92,6 +93,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     })[stage]?.() ?? T[stage];
     const feedback = !issue ? '' : ({
       unrecognizedCrop: tour ? T.cropHelp : T.unrecognizedCrop, multipleCrops: T.multipleCrops, region: T.liveRegionHelp,
+      riceType: T.riceTypeHelp,
       ambiguousPlace: flow.state.placeCandidates.length ? T.ambiguousRegion(
         [...new Set(flow.state.placeCandidates.map(place => [place.district, place.state].filter(Boolean).join(', ')))].slice(0, 3).join('; ')) : T.liveRegionHelp,
       placeUnavailable: T.placeUnavailable,

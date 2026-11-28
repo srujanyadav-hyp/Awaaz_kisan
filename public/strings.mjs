@@ -151,8 +151,9 @@ export const guidedStrings = {
     marketArea: 'Approximate market area',
     searchSummary: (km, place, approx, ranked) => `Within ${km} km of ${place}${approx ? ' (approximate)' : ''}.${ranked ? ' Straight-line distance. Highest reported rate first.' : ''}`,
     partial: 'One or more areas could not be checked. These are the available reports.',
-    nearbyUnavailable: (reason, radius, crop) => {
-      const change = 'Say “change crop” or “change location”.';
+    nearbyUnavailable: (reason, radius, crop, milledRice) => {
+      const change = milledRice && radius === 100 && ['no-records', 'outside-radius'].includes(reason) ?
+        'If the husk is still on, say “paddy”.' : 'Say “change crop” or “change location”.';
       const [title, detail] = ({
         'unverified-price-unit': ['Price unit unclear', `AGMARKNET’s price unit for ${crop} could not be verified. ${change}`],
         'not-configured': ['Price feed needs setup', 'The government price connection needs setup.'],
@@ -166,6 +167,8 @@ export const guidedStrings = {
       return { title, detail };
     },
     scope: (crop, place) => `Check prices for ${crop} near ${place}? Say yes or no.`,
+    riceType: 'Is it paddy with the husk, or milled rice? Say “paddy” or “milled rice”.',
+    riceTypeHelp: 'Say “paddy” if the husk is still on, or “milled rice” if the husk was removed.',
     loading: 'Checking mandi prices…',
     markets: more => `Say the name or number of a mandi for an estimate${more ? ', or say “more prices”' : ''}. You can also say “stop”.`,
     marketChoice: more => `That mandi has more than one report. Say a matching option number${more ? ', or say “more prices”' : ''}.`,
@@ -218,8 +221,9 @@ export const guidedStrings = {
     marketArea: 'మండీ ప్రాంతం సుమారుగా',
     searchSummary: (km, place, approx, ranked) => `${place} నుండి ${km} కి.మీ. లోపు${approx ? ' (సుమారు)' : ''}.${ranked ? ' సరళ రేఖ దూరం. ఎక్కువ నమోదైన ధర ముందు.' : ''}`,
     partial: 'కొన్ని ప్రాంతాలను చూడలేకపోయాం. అందుబాటులో ఉన్న నివేదికలు ఇవి.',
-    nearbyUnavailable: (reason, radius, crop) => {
-      const change = '“పంట మార్చండి” లేదా “ప్రాంతం మార్చండి” అనండి.';
+    nearbyUnavailable: (reason, radius, crop, milledRice) => {
+      const change = milledRice && radius === 100 && ['no-records', 'outside-radius'].includes(reason) ?
+        'పొట్టు ఇంకా ఉంటే “వడ్లు” అని చెప్పండి.' : '“పంట మార్చండి” లేదా “ప్రాంతం మార్చండి” అనండి.';
       const [title, detail] = ({
         'unverified-price-unit': ['ధర కొలత స్పష్టంగా లేదు', `${crop} ధర ఏ కొలతకు ఇచ్చారో నిర్ధారించలేకపోయాం. ${change}`],
         'not-configured': ['ధరల సేవ సిద్ధంగా లేదు', 'ప్రభుత్వ ధరల సేవను సిద్ధం చేయాలి.'],
@@ -233,6 +237,8 @@ export const guidedStrings = {
       return { title, detail };
     },
     scope: (crop, place) => `${place} దగ్గర ${crop} ధరలు చూడాలా? అవును లేదా కాదు చెప్పండి.`,
+    riceType: 'పొట్టు ఉన్న వడ్లా, పొట్టు తీసిన బియ్యమా? “వడ్లు” లేదా “బియ్యం” అని చెప్పండి.',
+    riceTypeHelp: 'పొట్టు ఉంటే “వడ్లు”, పొట్టు తీసి ఉంటే “బియ్యం” అని చెప్పండి.',
     loading: 'మండీ ధరలు చూస్తున్నాం…',
     markets: more => `అంచనా కోసం మండీ పేరు లేదా నంబరు చెప్పండి.${more ? ' ఇంకా చూడడానికి “మరిన్ని ధరలు” అని చెప్పండి.' : ''} ముగించడానికి “ఆపండి” అనండి.`,
     marketChoice: more => `ఈ మండీకి ఒకటి కంటే ఎక్కువ నివేదికలు ఉన్నాయి. సరిపోయే ఎంపిక నంబరు చెప్పండి.${more ? ' ఇంకా కావాలంటే “మరిన్ని ధరలు” అనండి.' : ''}`,

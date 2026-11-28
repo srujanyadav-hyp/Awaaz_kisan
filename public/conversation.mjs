@@ -9,6 +9,8 @@ const zero = /^(?:none|no (?:costs?|fees?|expenses?)|no|nil|లేదు|ఖర�
 const clean = text => normalizeSpeech(text).replace(/^[\s.,!?]+|[\s.,!?]+$/gu, '');
 const answerPrefix = /^(?:(?:it|that) (?:is|costs?)|(?:it|that)['’]s|(?:about|around)|(?:the )?(?:total|cost|price) is)\s+/u;
 const plain = text => clean(text).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+const withHusk = /^(?:(?:it has |still has |it still has )?(?:the )?husk(?: on)?|with (?:the )?husk|పొట్టు ఉంది|పొట్టుతో)$/u;
+const withoutHusk = /^(?:without (?:the )?husk|(?:the )?husk (?:is |was )?(?:removed|off)|పొట్టు లేదు|పొట్టు తీసినవి)$/u;
 const ordinal = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, మొదటిది: 1, రెండవది: 2, మూడవది: 3 };
 const editCommand = /^(?:change|correct|edit) (?:my |the )?(crop|place|location|weight|quantity|offer|local costs|transport|selling costs)$|^(పంట|ప్రాంతం|బరువు|ధర|స్థానిక ఖర్చు|రవాణా ఖర్చు|అమ్మకం ఖర్చు) మార్చండి$/u;
 const fields = {
@@ -65,7 +67,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     state = { stage: live ? 'region' : 'crop', lot: empty(), source: live ? 'government' : 'demo',
       origin: null, radius: 100, data: null, options: [], candidates: [], placeCandidates: [],
       row: null, proposal: null, editing: '', offerSkipped: false, costMemory: new Map(), localCost: null,
-      page: 0, issue: '', lastAnswer: '' };
+      riceQuestion: null, page: 0, issue: '', lastAnswer: '' };
   }
   reset();
 
@@ -156,6 +158,19 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     state.stage = 'confirmChange';
   }
 
+  function keepSpokenSaleDetails({ lot, issues }) {
+    for (const field of ['quantity', 'offer']) {
+      if (!lot[field] || issues[field]) continue;
+      state.lot[field] = lot[field];
+      state.lot[field + 'Unit'] = lot[field + 'Unit'];
+    }
+  }
+
+  function askRiceType(parsed) {
+    state.riceQuestion = { parsed, initialCrop: state.stage === 'crop' && !state.editing };
+    state.stage = 'riceType';
+  }
+
   function summary() {
     const { lot, row, localCost, costMemory } = state;
     const grams = lotGrams(lot);
@@ -189,6 +204,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
       state.row = null;
       state.costMemory.clear();
       state.editing = '';
+      state.riceQuestion = null;
       state.stage = 'region';
       return '';
     }
@@ -199,6 +215,21 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     const { stage, lot, row, options } = state;
     const parsed = interpretTranscript(raw);
     const cropIssue = parsed.issues.crop ? 'multipleCrops' : 'unrecognizedCrop';
+    if (live && stage === 'riceType') {
+      const crop = withHusk.test(text) ? 'paddy' : withoutHusk.test(text) ? 'crop-3' :
+        !parsed.cropNeedsType && parsed.lot.crop;
+      if (!crop) { state.issue = 'riceType'; return ''; }
+      const { parsed: first, initialCrop } = state.riceQuestion;
+      state.riceQuestion = null;
+      state.editing = '';
+      if (initialCrop) {
+        if (!first.issues.crop) keepSpokenSaleDetails(first);
+        keepSpokenSaleDetails(parsed);
+      }
+      apply({ crop });
+      state.stage = 'scope';
+      return '';
+    }
     if (live && stage === 'region') {
       const current = state;
       const qualifier = value => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/gu, '')
@@ -226,13 +257,11 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
       else state.issue = 'region';
       return '';
     }
+    if (live && ['crop', 'scope'].includes(stage) && parsed.cropNeedsType) return askRiceType(parsed);
     if (live && stage === 'crop' && !state.editing) {
       if (!parsed.lot.crop || parsed.issues.crop) { state.issue = cropIssue; return ''; }
-      for (const field of ['crop', 'quantity', 'offer']) {
-        if (!parsed.lot[field] || parsed.issues[field]) continue;
-        state.lot[field] = parsed.lot[field];
-        if (field !== 'crop') state.lot[field + 'Unit'] = parsed.lot[field + 'Unit'];
-      }
+      state.lot.crop = parsed.lot.crop;
+      keepSpokenSaleDetails(parsed);
       state.stage = 'scope';
       return '';
     }
@@ -284,6 +313,10 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
         return '';
       }
       if (/^(?:retry|try again|government prices|మళ్లీ ప్రయత్నించండి|ప్రభుత్వ ధరలు)$/u.test(text)) return prices();
+      if (live && lot.crop === 'crop-3' && parsed.lot.crop === 'paddy') {
+        apply({ crop: 'paddy' });
+        return '';
+      }
     }
     if (/^(?:all (?:mandi )?prices|other mandis|prices only|అన్ని మండీ ధరలు|ధరలు మాత్రమే)$/u.test(text) && options.length) {
       state.row = null;
@@ -358,6 +391,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
         return '';
       }
     }
+    if (live && parsed.cropNeedsType) return askRiceType(parsed);
     const update = interpretUpdate(raw, row ? [row] : [], lot);
     if (live) delete update.values.region;
     if (!update.issues.length && Object.keys({ ...update.values, ...update.costs }).length &&

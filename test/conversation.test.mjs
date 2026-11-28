@@ -57,6 +57,46 @@ test('Telugu live questions start with location and calculate from dated governm
   assert.equal(await flow.answer('ఇంగ్లీష్'), 'en');
 });
 
+test('ambiguous rice prompts for the husk and preserves existing sale details through clarification', async () => {
+  const requests = [];
+  const flow = createConversation(async (crop, origin, source) => {
+    requests.push({ crop, place: origin.label, source });
+    return { kind: 'unavailable', reason: 'no-records', rows: [] };
+  }, { live: true, resolvePlace: index.resolvePlace });
+  await turns(flow, [
+    ['Madanapalle', 'crop'], ['I have 500 kilos of rice and my trader offered 23 rupees per kg', 'riceType'],
+    ['rice', 'riceType'], ['పొట్టు ఉంది', 'scope'],
+  ]);
+  assert.deepEqual(requests, []);
+  assert.equal(flow.state.lot.crop, 'paddy');
+  assert.equal(flow.state.lot.quantity, '500');
+  assert.equal(flow.state.lot.offer, '23');
+  await turns(flow, [
+    ['yes', 'unavailable'], ['change crop', 'crop'], ['Raw rice', 'riceType'], ['without the husk', 'scope'],
+    ['yes', 'unavailable'], ['వడ్లు', 'scope'], ['yes', 'unavailable'],
+  ]);
+  assert.deepEqual(requests, ['paddy', 'crop-3', 'paddy'].map(crop => ({ crop, place: 'Madanapalle', source: 'government' })));
+  assert.equal(flow.state.lot.quantity, '500');
+  assert.equal(flow.state.lot.offer, '23');
+  await turns(flow, [
+    ['start over', 'region'], ['Madanapalle', 'crop'], ['I have 500 kilos of rice and paddy', 'riceType'], ['paddy', 'scope'],
+  ]);
+  assert.equal(flow.state.lot.quantity, '');
+});
+
+test('specific rice and paddy answers skip the clarification and choose the right catalog commodity', async () => {
+  const examples = [
+    ['Un-milled rice', 'paddy'], ['rice with the husk off', 'crop-3'], ['rice with husk removed', 'crop-3'], ['బియ్యం', 'crop-3'],
+    ['grade A paddy', 'crop-620'], ['బాస్మతి వడ్లు', 'crop-343'], ['బాస్మతి బియ్యం', 'crop-569'],
+    ['broken rice', 'crop-244'], ['not milled rice, I have paddy', 'paddy'],
+  ];
+  for (const [phrase, crop] of examples) {
+    const flow = liveGuide();
+    await turns(flow, [['Madanapalle', 'crop'], [phrase, 'scope']]);
+    assert.equal(flow.state.lot.crop, crop, phrase);
+  }
+});
+
 test('expanded crop vocabulary still requires a real matching report and supports skipping an offer', async () => {
   const flow = liveGuide();
   await turns(flow, [
