@@ -1,6 +1,6 @@
 import { open, readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
-import { placeQuery } from './public/nearby.mjs';
+import { distanceKm, placeQuery } from './public/nearby.mjs';
 
 const placeFile = new URL('./data/india-places.pack', import.meta.url);
 const indexFile = new URL('./data/india-places-index.json', import.meta.url);
@@ -54,9 +54,15 @@ export async function findIndiaPlaces(text) {
   const qualifiers = suffixes.map(administrativeName).filter(Boolean);
   const matches = (await records(name)).filter(([, district, state]) =>
     qualifiers.every(qualifier => [district, state].some(item => administrativeName(item) === qualifier)));
+  const exactSettlements = matches.filter(([label, , , , , , feature]) =>
+    normalize(label) === name && feature.startsWith('P'));
   matches.sort((a, b) => Number(b[6].startsWith('P')) - Number(a[6].startsWith('P')) || b[5] - a[5]);
   const picked = [];
   for (const [label, district, state, latitude, longitude, _population, feature] of matches) {
+    // Prefer an exact city name to a nearby neighbourhood using it as an alias.
+    if (normalize(label) !== name && exactSettlements.some(([, exactDistrict, exactState, exactLat, exactLon]) =>
+      district === exactDistrict && state === exactState &&
+      distanceKm({ latitude, longitude }, { latitude: exactLat, longitude: exactLon }) <= 15)) continue;
     if (picked.some(point => point.state === state &&
         Math.abs(point.latitude - latitude) < 0.025 && Math.abs(point.longitude - longitude) < 0.025)) continue;
     if (feature.startsWith('ADM') && picked.some(point => point.state === state &&

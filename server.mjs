@@ -46,7 +46,7 @@ export function createServer({ key = process.env.DATA_GOV_IN_API_KEY, provider =
       if (url.pathname === '/api/status') return json(200, { governmentFeedConfigured: Boolean(key?.trim()) });
       if (url.pathname === '/market-locations.json') {
         const file = new URL('./data/market-locations.json', import.meta.url);
-        return send(200, 'application/json; charset=utf-8', await readFile(file), 'public, max-age=86400');
+        return send(200, 'application/json; charset=utf-8', await readFile(file), 'no-cache');
       }
       if (url.pathname === '/api/places') {
         const query = url.searchParams.get('q')?.trim();

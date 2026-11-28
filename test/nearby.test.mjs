@@ -63,6 +63,47 @@ test('live lookup rejects a fictional or archive response and marks partially un
   assert.equal(partial.rows.length, 1);
 });
 
+test('empty searches distinguish missing market locations, distance and feed coverage', async () => {
+  const get = (rows, reason = 'no-records') => fetchNearbyPrices('tomato', origin, index, undefined, async path => {
+    if (reason === 'partial-feed' && path.includes('Telangana')) return new Response('', { status: 503 });
+    return Response.json(rows.length && path.includes('Telangana') ?
+      { kind: 'official', rows } : { kind: 'unavailable', reason: 'no-records', rows: [] });
+  });
+  assert.equal((await get([row('Unknown', 50000)])).reason, 'unmapped-reports');
+  assert.equal((await get([row('Far', 50000)])).reason, 'outside-radius');
+  assert.equal((await get([])).reason, 'no-records');
+  assert.equal((await get([], 'partial-feed')).reason, 'partial-feed');
+});
+
+test('Visakhapatnam Rice survives market matching with a labelled area and a district check', async () => {
+  const { findIndiaPlaces } = await import('../india-places.mjs');
+  const [vizag, ...otherPlaces] = await findIndiaPlaces('Visakhapatnam, Andhra Pradesh');
+  assert.equal(vizag.label, 'Visakhapatnam');
+  assert.deepEqual(otherPlaces, []);
+  const published = makeLocationIndex(JSON.parse(readFileSync(new URL('../data/market-locations.json', import.meta.url))));
+  const rice = { ...row('Visakhapatnam APMC', 640000, 'Andhra Pradesh'), district: 'Visakhapatnam', commodity: 'Rice' };
+  const guide = createConversation((crop, origin) => fetchNearbyPrices(crop, origin, published, undefined, async path => {
+    const query = new URL(path, 'https://example.com').searchParams;
+    assert.equal(query.get('crop'), 'crop-3');
+    assert.equal(query.get('state'), 'Andhra Pradesh');
+    return Response.json({ kind: 'official', rows: [rice, { ...rice, market: 'Tadikonda APMC', district: 'Guntur' }] });
+  }), { live: true, resolvePlace: findIndiaPlaces });
+  await guide.answer('Visakhapatnam, Andhra Pradesh');
+  await guide.answer('బియ్యం');
+  await guide.answer('yes');
+  assert.equal(guide.state.stage, 'markets');
+  assert.equal(guide.state.options.length, 1);
+  assert.equal(guide.state.options[0].market, 'Visakhapatnam APMC');
+  assert.equal(guide.state.options[0].approximateMarket, true);
+  await guide.answer('fifty kilometres');
+  assert.equal(guide.state.options[0].market, 'Visakhapatnam APMC');
+  assert.deepEqual(published.nearbyRows([{ ...rice, district: 'Guntur' }], vizag, 100), []);
+  const [kurnool] = await findIndiaPlaces('Kurnool, Andhra Pradesh');
+  const pattikonda = { ...rice, market: 'Pattikonda APMC', district: 'Kurnool', commodity: 'Tomato' };
+  assert.deepEqual(published.nearbyRows([pattikonda], kurnool, 50), []);
+  assert.equal(published.nearbyRows([pattikonda], kurnool, 100)[0].approximateMarket, true);
+});
+
 test('location permission denial asks for a town and a valid position skips that question', async () => {
   const denied = { getCurrentPosition(_success, error) { error({ code: 1 }); } };
   const granted = { getCurrentPosition(success) { success({ coords: { ...origin, accuracy: 30 } }); } };

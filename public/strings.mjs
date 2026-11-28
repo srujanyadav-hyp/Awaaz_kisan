@@ -148,15 +148,23 @@ export const guidedStrings = {
     radiusVoice: 'Say fifty or one hundred kilometres to change the range.',
     radiusLabel: km => `Within ${km} km`,
     distance: km => km === 0 ? 'less than 1 km away' : `about ${km} km away`,
-    searchSummary: (km, place, approx) => `Within ${km} km of ${place}${approx ? ' (approximate)' : ''}. Straight-line distance. Highest reported rate first.`,
+    marketArea: 'Approximate market area',
+    searchSummary: (km, place, approx, ranked) => `Within ${km} km of ${place}${approx ? ' (approximate)' : ''}.${ranked ? ' Straight-line distance. Highest reported rate first.' : ''}`,
     partial: 'One or more areas could not be checked. These are the available reports.',
-    nearbyUnavailable: (reason, radius, crop) => ({
-      'unverified-price-unit': `I can’t verify a weight-based price for ${crop} from this feed.`,
-      'not-configured': 'Current government prices are unavailable. The price connection needs setup.',
-      'feed-unavailable': 'The government price service is unavailable. Say retry to check again.',
-      'outside-coverage': 'This location is outside our mapped mandi areas. Say change location to use a nearby town.',
-      'location-unavailable': 'The mandi location data could not load. Reopen the guide to try again.',
-    })[reason] || `No government price reports for ${crop} at mapped mandis within ${radius} kilometres. ${radius === 50 ? 'Say one hundred kilometres to widen the search.' : 'Say change crop or change location.'}`,
+    nearbyUnavailable: (reason, radius, crop) => {
+      const change = 'Say “change crop” or “change location”.';
+      const [title, detail] = ({
+        'unverified-price-unit': ['Price unit unclear', `AGMARKNET’s price unit for ${crop} could not be verified. ${change}`],
+        'not-configured': ['Price feed needs setup', 'The government price connection needs setup.'],
+        'feed-unavailable': ['Price feed unavailable', 'Say “retry” to check AGMARKNET again.'],
+        'partial-feed': ['Price search incomplete', 'Some areas could not be checked. Say “retry”.'],
+        'outside-coverage': ['Market area unknown', 'Say “change location” to give your nearest town.'],
+        'location-unavailable': ['Market map unavailable', 'Reopen the guide to try again.'],
+        'unmapped-reports': ['Market location missing', `AGMARKNET reported ${crop} prices, but some markets could not be placed on the map. ${change}`],
+        'outside-radius': ['No reports in range', `Mapped reports for ${crop} are farther away. ${radius === 50 ? 'Say “one hundred kilometres” to widen the search.' : change}`],
+      })[reason] || ['No price reports found', `AGMARKNET returned no reports for ${crop} in the areas checked. ${change}`];
+      return { title, detail };
+    },
     scope: (crop, place) => `Check prices for ${crop} near ${place}? Say yes or no.`,
     loading: 'Checking mandi prices…',
     markets: more => `Say the name or number of a mandi for an estimate${more ? ', or say “more prices”' : ''}. You can also say “stop”.`,
@@ -207,15 +215,23 @@ export const guidedStrings = {
     radiusVoice: 'పరిధి మార్చడానికి యాభై లేదా వంద కిలోమీటర్లు అనండి.',
     radiusLabel: km => `${km} కి.మీ. లోపు`,
     distance: km => km === 0 ? '1 కి.మీ. లోపు' : `దాదాపు ${km} కి.మీ. దూరం`,
-    searchSummary: (km, place, approx) => `${place} నుండి ${km} కి.మీ. లోపు${approx ? ' (సుమారు)' : ''}. సరళ రేఖ దూరం. ఎక్కువ నమోదైన ధర ముందు.`,
+    marketArea: 'మండీ ప్రాంతం సుమారుగా',
+    searchSummary: (km, place, approx, ranked) => `${place} నుండి ${km} కి.మీ. లోపు${approx ? ' (సుమారు)' : ''}.${ranked ? ' సరళ రేఖ దూరం. ఎక్కువ నమోదైన ధర ముందు.' : ''}`,
     partial: 'కొన్ని ప్రాంతాలను చూడలేకపోయాం. అందుబాటులో ఉన్న నివేదికలు ఇవి.',
-    nearbyUnavailable: (reason, radius, crop) => ({
-      'unverified-price-unit': `${crop} బరువు ఆధారిత ధరను ఈ నివేదికతో నిర్ధారించలేకపోయాం.`,
-      'not-configured': 'ప్రస్తుత ప్రభుత్వ ధరలు అందుబాటులో లేవు. ధరల సేవను సిద్ధం చేయాలి.',
-      'feed-unavailable': 'ప్రభుత్వ ధరల సేవ అందుబాటులో లేదు. “మళ్లీ ప్రయత్నించండి” అనండి.',
-      'outside-coverage': 'ఈ ప్రాంతం మా మండీ మ్యాప్ పరిధిలో లేదు. “ప్రాంతం మార్చండి” అనండి.',
-      'location-unavailable': 'మండీ ప్రాంతాల సమాచారం తెరవలేకపోయాం. మళ్లీ తెరిచి చూడండి.',
-    })[reason] || `${radius} కిలోమీటర్ల లోపు మ్యాప్‌లో ఉన్న మండీలకు ${crop} ధరల ప్రభుత్వ నివేదికలు లేవు. ${radius === 50 ? 'పరిధి పెంచడానికి వంద కిలోమీటర్లు అనండి.' : '“పంట మార్చండి” లేదా “ప్రాంతం మార్చండి” అనండి.'}`,
+    nearbyUnavailable: (reason, radius, crop) => {
+      const change = '“పంట మార్చండి” లేదా “ప్రాంతం మార్చండి” అనండి.';
+      const [title, detail] = ({
+        'unverified-price-unit': ['ధర కొలత స్పష్టంగా లేదు', `${crop} ధర ఏ కొలతకు ఇచ్చారో నిర్ధారించలేకపోయాం. ${change}`],
+        'not-configured': ['ధరల సేవ సిద్ధంగా లేదు', 'ప్రభుత్వ ధరల సేవను సిద్ధం చేయాలి.'],
+        'feed-unavailable': ['ధరల సేవ అందుబాటులో లేదు', 'మళ్లీ చూడడానికి “మళ్లీ ప్రయత్నించండి” అనండి.'],
+        'partial-feed': ['ధరల వెతుకులాట పూర్తికాలేదు', 'కొన్ని ప్రాంతాల ధరలు చూడలేకపోయాం. “మళ్లీ ప్రయత్నించండి” అనండి.'],
+        'outside-coverage': ['మండీ ప్రాంతం తెలియదు', 'దగ్గరి ఊరు చెప్పడానికి “ప్రాంతం మార్చండి” అనండి.'],
+        'location-unavailable': ['మండీ మ్యాప్ అందుబాటులో లేదు', 'గైడ్‌ను మళ్లీ తెరిచి చూడండి.'],
+        'unmapped-reports': ['మండీల స్థానాలు దొరకలేదు', `ప్రభుత్వం ${crop} ధరలు ఇచ్చింది. కొన్ని మండీల స్థానాలు మ్యాప్‌లో దొరకలేదు. ${change}`],
+        'outside-radius': ['ఈ దూరంలో ధరలు దొరకలేదు', `${crop} ధరలు ఇచ్చిన మండీలు ఇంకా దూరంలో ఉన్నాయి. ${radius === 50 ? 'పరిధి పెంచడానికి “వంద కిలోమీటర్లు” అనండి.' : change}`],
+      })[reason] || ['ధరల నివేదికలు దొరకలేదు', `వెతికిన ప్రాంతాల్లో ${crop} ధరల ప్రభుత్వ నివేదికలు దొరకలేదు. ${change}`];
+      return { title, detail };
+    },
     scope: (crop, place) => `${place} దగ్గర ${crop} ధరలు చూడాలా? అవును లేదా కాదు చెప్పండి.`,
     loading: 'మండీ ధరలు చూస్తున్నాం…',
     markets: more => `అంచనా కోసం మండీ పేరు లేదా నంబరు చెప్పండి.${more ? ' ఇంకా చూడడానికి “మరిన్ని ధరలు” అని చెప్పండి.' : ''} ముగించడానికి “ఆపండి” అనండి.`,

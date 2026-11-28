@@ -17,6 +17,14 @@ hyderabad_checks = {
     ("Telangana", "Vanasthalipuram,RBZ"): ("Ranga Reddy", 17.3307, 78.575),
     ("Telangana", "RYTHU BAZAR MEHDIPATNAM"): ("Hyderabad", 17.3951, 78.4413),
 }
+# The Parliament market-yard list and AGMARKNET directory confirm these names.
+# Bhuvan supplies area points only: Visakhapatnam shares a city reference point
+# and Narasaraopet/Narasaraopeta and Pattikonda/Pahikonda share town points.
+approximate_yards = {
+    ("Andhra Pradesh", "Visakhapatnam"): ("Visakhapatnam", 17.68682, 83.21848),
+    ("Andhra Pradesh", "Narasaraopet"): ("Palnadu", 16.23535, 80.04790),
+    ("Andhra Pradesh", "Pattikonda"): ("Kurnool", 15.39682, 77.50072),
+}
 points = set()
 names_at_point = defaultdict(set)
 with open(sys.argv[1], encoding="utf-8") as source:
@@ -42,5 +50,7 @@ clean = {
 }
 for (state, name), (district, lat, lon) in hyderabad_checks.items():
     clean.add((state, district, name, lat, lon))
+for (state, name), (district, lat, lon) in approximate_yards.items():
+    clean.add((state, district, name, lat, lon, True))
 
 print(json.dumps(sorted(clean), ensure_ascii=False, separators=(",", ":")))

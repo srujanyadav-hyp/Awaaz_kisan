@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { crops, regions, demoData, fixed, normalizeDigits, officialSource, indiaDate } from './public/domain.mjs';
+import { commodityCatalog } from './public/commodity-catalog.mjs';
 
 export const endpoint = 'https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070';
 const snapshot = JSON.parse(readFileSync(new URL('./data/agmarknet-2023-10-18.json', import.meta.url), 'utf8'));
@@ -9,6 +10,8 @@ const marketTranslations = {
   'Mehndipatnam(Rythu Bazar)': 'మెహదీపట్నం రైతు బజార్', 'Ramakrisnapuram,RBZ': 'రామకృష్ణాపురం రైతు బజార్',
 };
 const canonical = value => String(value ?? '').normalize('NFKC').trim().toLowerCase().replace(/[^a-z0-9]+/gu, '');
+// OGD can return the official catalog label even for a query using its legacy API name.
+const catalogLabels = new Map(commodityCatalog.map(([, label, api]) => [canonical(api), canonical(label)]));
 
 export function reportDate(value) {
   const text = String(value ?? '').trim();
@@ -25,6 +28,8 @@ export function officialRows(records, region, crop, provenance = {}) {
   if (crops[crop].priceUnit !== 'Quintal') return [];
   const area = typeof region === 'string' ? regions[region] : region;
   const districts = area.districts && new Set(area.districts.map(canonical));
+  const commodity = canonical(crops[crop].api);
+  const label = catalogLabels.get(commodity);
   const unique = new Map();
   const conflicts = new Set();
   const today = indiaDate(provenance.now);
@@ -33,8 +38,9 @@ export function officialRows(records, region, crop, provenance = {}) {
     if (!source || typeof source !== 'object') continue;
     const row = Object.fromEntries(Object.entries(source).map(([key, value]) =>
       [canonical(key), normalizeDigits(value ?? '')]));
+    const reportedCommodity = canonical(row.commodity);
     if ((districts && !districts.has(canonical(row.district))) || canonical(row.state) !== canonical(area.state) ||
-        canonical(row.commodity) !== canonical(crops[crop].api)) continue;
+        !reportedCommodity || (reportedCommodity !== commodity && reportedCommodity !== label)) continue;
     const date = reportDate(row.arrivaldate);
     const paisePerQuintal = fixed(row.modalprice ?? '', 2, 100000000);
     const min = fixed(row.minprice ?? '', 2, 100000000);

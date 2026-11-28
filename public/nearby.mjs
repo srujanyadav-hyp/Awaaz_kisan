@@ -32,6 +32,7 @@ const localNames = new Map([
   ['mulakalacheruvu', 'ములకలచెరువు'], ['kuppam', 'కుప్పం'],
   ['saroornagarrbz', 'సరూర్‌నగర్'], ['vanasthalipuramrbz', 'వనస్థలిపురం'],
   ['rythubazarmehdipatnam', 'మెహదీపట్నం'],
+  ['visakhapatnam', 'విశాఖపట్నం'], ['narasaraopet', 'నరసరావుపేట'], ['pattikonda', 'పత్తికొండ'],
 ]);
 const key = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 const radians = degrees => degrees * Math.PI / 180;
@@ -54,8 +55,8 @@ export function distanceKm(a, b) {
 }
 
 export function makeLocationIndex(records) {
-  const points = records.map(([state, district, name, latitude, longitude]) =>
-    ({ state, district, name, latitude, longitude }));
+  const points = records.map(([state, district, name, latitude, longitude, approximate = false]) =>
+    ({ state, district, name, latitude, longitude, approximate }));
   const byName = new Map();
   const byStateAndName = new Map();
   for (const point of points) {
@@ -88,7 +89,7 @@ export function makeLocationIndex(records) {
     const district = value => districtAliases.get(key(value)) || key(value);
     const exact = candidates.filter(point => district(point.district) === district(row.district));
     if (exact.length === 1) return exact[0];
-    return candidates.length === 1 ? candidates[0] : null;
+    return candidates.length === 1 && !candidates[0].approximate ? candidates[0] : null;
   }
 
   return {
@@ -102,7 +103,7 @@ export function makeLocationIndex(records) {
         const distance = point && distanceKm(origin, point);
         if (distance === null || distance > radius) return [];
         const place = key(point.name);
-        return [{ ...row, distanceKm: distance, marketTe: row.marketTe || localNames.get(place),
+        return [{ ...row, distanceKm: distance, approximateMarket: point.approximate, marketTe: row.marketTe || localNames.get(place),
           marketAlias: place === 'madanapalli' ? 'Madanapalle' : point.name }];
       }).sort((a, b) => b.paisePerQuintal - a.paisePerQuintal || b.date.localeCompare(a.date) || a.distanceKm - b.distanceKm);
     },
@@ -116,7 +117,7 @@ export async function searchIndiaPlaces(text, request = fetch) {
 }
 
 export async function fetchLocationIndex(request = fetch) {
-  const response = await request('/market-locations.json');
+  const response = await request('/market-locations.json', { cache: 'no-cache' });
   if (!response.ok) throw Error('Market locations unavailable');
   return makeLocationIndex(await response.json());
 }
@@ -139,9 +140,10 @@ export function requestDeviceLocation(geolocation = globalThis.navigator?.geoloc
 }
 
 export async function fetchNearbyPrices(crop, origin, index, signal, request = fetch) {
-  const states = index.statesNear(origin);
-  if (!states.length) return { kind: 'unavailable', reason: 'outside-coverage', rows: [] };
-  const responses = await Promise.all(states.map(async state => {
+  const states = new Set(index.statesNear(origin));
+  if (nearbyStates.includes(origin.state)) states.add(origin.state);
+  if (!states.size) return { kind: 'unavailable', reason: 'outside-coverage', rows: [] };
+  const responses = await Promise.all([...states].map(async state => {
     try {
       const query = new URLSearchParams({ crop, state, source: 'government' });
       const response = await request('/api/prices?' + query, { signal });
@@ -153,11 +155,17 @@ export async function fetchNearbyPrices(crop, origin, index, signal, request = f
   }));
   const available = responses.filter(response => ['official', 'cached'].includes(response.kind));
   const failed = responses.filter(response => ['feed-unavailable', 'not-configured'].includes(response.reason));
-  const rows = index.nearbyRows(available.flatMap(response =>
-    response.rows.map(row => ({ ...row, cached: response.kind === 'cached' }))), origin, 100);
+  const reports = available.flatMap(response =>
+    response.rows.map(row => ({ ...row, cached: response.kind === 'cached' })));
+  const mapped = index.nearbyRows(reports, origin, Infinity);
+  const rows = mapped.filter(row => row.distanceKm <= 100);
   if (!rows.length) {
-    const reason = responses.every(response => response.reason === 'unverified-price-unit') ? 'unverified-price-unit' :
-      failed.length === states.length ? failed[0].reason : 'no-records';
+    let reason = 'no-records';
+    if (responses.every(response => response.reason === 'unverified-price-unit')) reason = 'unverified-price-unit';
+    else if (failed.length === states.size) reason = failed[0].reason;
+    else if (reports.length > mapped.length) reason = 'unmapped-reports';
+    else if (mapped.length) reason = 'outside-radius';
+    else if (failed.length) reason = 'partial-feed';
     return { kind: 'unavailable', reason, rows: [], partial: failed.length > 0 };
   }
   return { kind: available.every(response => response.kind === 'cached') ? 'cached' : 'official', rows, partial: failed.length > 0 };

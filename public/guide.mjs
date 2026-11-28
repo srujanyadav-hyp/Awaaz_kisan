@@ -35,6 +35,10 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
   }
 
   function marketName(row) { return (lang() === 'te' && row.marketTe) || row.market; }
+  function marketDistance(row) {
+    const T = wording();
+    return row.approximateMarket ? T.marketArea : T.distance(Math.round(row.distanceKm));
+  }
   function speechMoney(value) { return number.format(value / 100) + ' ' + base().ttsRupees; }
   function reportDate(value) {
     return new Intl.DateTimeFormat(lang() === 'te' ? 'te-IN' : 'en-IN', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value + 'T00:00:00Z'));
@@ -52,7 +56,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     if (total.difference !== null) lines.push(total.difference === 0 ? L.same :
       speechMoney(Math.abs(total.difference)) + ' ' + (total.difference > 0 ? L.more : L.less));
     if (flow.state.data.kind !== 'demo') {
-      lines.push(T.reported + ' ' + reportDate(row.date), T.distance(Math.round(row.distanceKm)), L.resultCopy);
+      lines.push(T.reported + ' ' + reportDate(row.date), marketDistance(row), L.resultCopy);
     }
     return lines;
   }
@@ -65,10 +69,12 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const visible = ['markets', 'marketChoice'].includes(stage) ? list.slice(page * 3, page * 3 + 3) : [];
     const source = tour ? T.demo : !data || data.kind === 'unavailable' || !['markets', 'marketChoice', 'marketCheck', 'result'].includes(stage) ? '' :
       { demo: T.demo, official: L.officialTitle, cached: L.cachedTitle, snapshot: L.archiveTitle }[data.kind];
+    const emptyResult = stage === 'unavailable' && !tour ? T.nearbyUnavailable(
+      data?.rows.length ? 'outside-radius' : data?.reason, radius, crops[lot.crop][lang()]) : null;
     const question = findingLocation ? T.findingLocation : ({
       scope: () => T.scope(crops[lot.crop][lang()], tour ? regions[lot.region][lang()] : placeName(origin)),
       region: () => T.askLocation,
-      unavailable: () => tour ? T.tourUnavailable : T.nearbyUnavailable(data?.reason, radius, crops[lot.crop][lang()]),
+      unavailable: () => tour ? T.tourUnavailable : emptyResult.detail,
       markets: () => T.markets(list.length > 3) + (tour ? '' : ' ' + T.radiusVoice),
       marketChoice: () => T.marketChoice(list.length > 3),
       marketCheck: () => T.marketCheck(marketName(row), row.variety, row.grade),
@@ -97,20 +103,21 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const prices = visible.map((market, index) => ({
       index: page * 3 + index + 1, name: marketName(market),
       detail: [market.variety, market.grade, data.kind !== 'demo' ? reportDate(market.date) : '',
-        market.distanceKm == null ? '' : T.distance(Math.round(market.distanceKm)), market.cached ? L.cachedTitle : ''].filter(Boolean).join(' · '),
+        market.distanceKm == null ? '' : marketDistance(market), market.cached ? L.cachedTitle : ''].filter(Boolean).join(' · '),
       rate: number.format(market.paisePerQuintal / 10000),
       gross: grams === null ? null : estimateMarket(market, grams, '', '', null).gross,
     }));
     const filters = !tour && Boolean(data) && ['markets', 'unavailable'].includes(stage);
-    const searchSummary = filters && origin ? T.searchSummary(radius, placeName(origin), origin.approximate) : '';
-    const narration = [source, searchSummary, data?.partial && filters ? T.partial : ''];
+    const searchSummary = filters && origin ? T.searchSummary(radius, placeName(origin), origin.approximate, stage === 'markets') : '';
+    const partial = data?.partial && stage === 'markets';
+    const narration = [source, emptyResult?.title, searchSummary, partial ? T.partial : ''];
     for (const price of prices) {
       narration.push([T.option + ' ' + price.index, price.name, price.rate + ' ' + L.ttsRupees + ' ' + L.perKg,
         price.detail.replaceAll(' · ', ', '), price.gross === null ? '' : L.gross + ' ' + speechMoney(price.gross)].filter(Boolean).join(', '));
     }
     if (stage === 'result') narration.push(...resultText());
     narration.push(question);
-    return { question, feedback, source, prices, filters, searchSummary, narration: narration.filter(Boolean).join('. ') };
+    return { question, feedback, source, prices, filters, emptyResult, partial, searchSummary, narration: narration.filter(Boolean).join('. ') };
   }
 
   function drawStatus() {
@@ -131,17 +138,18 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const L = base();
     const { stage, lastAnswer, row, data, radius, issue } = flow.state;
     const languageHelp = ['tamilTranscript', 'unsupportedTranscript'].includes(issue);
-    const { question, feedback, source, prices, filters, searchSummary } = display();
+    const { question, feedback, source, prices, filters, emptyResult, partial, searchSummary } = display();
     const { local, total } = flow.summary();
     const difference = total?.difference;
     panel.innerHTML = `<div class="guide-top"><span class="guide-label">${icon('mic')}${escape(tour ? T.tour : T.started)}</span>
       <button type="button" class="icon-button guide-exit" data-action="guide-close" aria-label="${escape(T.close)}">${icon('close')}</button></div>
       <div class="guide-content">
       ${source ? `<p class="source-note ${tour ? 'demo-note' : ''}">${escape(source)}</p>` : ''}
-      <h1 id="stage-heading" tabindex="-1">${escape(({ result: L.compareTitle, markets: tour ? T.practiceTitle : T.nearbyTitle, marketChoice: T.reportTitle })[stage] || question)}</h1>
+      <h1 id="stage-heading" tabindex="-1">${escape(({ result: L.compareTitle, markets: tour ? T.practiceTitle : T.nearbyTitle, marketChoice: T.reportTitle })[stage] || emptyResult?.title || question)}</h1>
+      ${emptyResult ? `<p class="field-hint">${escape(question)}</p>` : ''}
       ${filters ? `<p class="field-hint">${escape(searchSummary)}</p>
         <div class="guide-actions">${[50, 100].map(km => action(T.radiusLabel(km), 'guide-radius', '', 'button outline', 'data-radius="' + km + '" aria-pressed="' + (radius === km) + '"')).join('')}</div>
-        ${data.partial ? `<p class="field-hint">${escape(T.partial)}</p>` : ''}` : ''}
+        ${partial ? `<p class="field-hint">${escape(T.partial)}</p>` : ''}` : ''}
       ${findingLocation ? action(T.sayLocation, 'guide-location-skip', 'pin', 'button outline') : ''}
       ${feedback ? `<p class="guide-message" role="status">${escape(feedback)}</p>` : ''}
       ${languageHelp ? `<a class="dialog-link" href="https://docs.wisprflow.ai/articles/5899191431-flow-is-transcribing-in-the-wrong-language" target="_blank" rel="noopener noreferrer">${escape(T.wisprLanguageHelp)}</a>` : ''}
@@ -154,7 +162,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
         <div><small>${escape(L.trader)}</small><strong>${escape(local.net === null ? '—' : money(local.net))}</strong><small>${escape(local.net === null ? L.noOffer : T.net)}</small></div>
         <div><small>${escape(marketName(row))}</small><strong>${escape(money(total.net))}</strong><small>${escape(T.net)}</small></div></div>
         ${difference == null ? '' : `<p class="guide-difference">${escape(difference === 0 ? L.same : money(Math.abs(difference)) + ' ' + (difference > 0 ? L.more : L.less))}</p>`}
-        ${data.kind === 'demo' ? '' : `<p class="field-hint">${escape([T.reported + ' ' + reportDate(row.date), T.distance(Math.round(row.distanceKm)), L.resultCopy].join('. '))}</p>`}
+        ${data.kind === 'demo' ? '' : `<p class="field-hint">${escape([T.reported + ' ' + reportDate(row.date), marketDistance(row), L.resultCopy].join('. '))}</p>`}
         <p class="field-hint">${escape(question)}</p>` : ''}
       <div class="guide-state" ${findingLocation ? 'hidden' : ''}>
         <p id="guide-status" role="status"></p>

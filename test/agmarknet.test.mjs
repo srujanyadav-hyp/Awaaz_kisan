@@ -9,6 +9,23 @@ const row = {
   max_price: '2500', modal_price: '2,100',
 };
 
+test('accepts current AGMARKNET catalog names and rejects neighbouring commodity categories offered by the query', () => {
+  const area = { state: 'Andhra Pradesh' };
+  const prices = [
+    { ...row, ...area, market: 'Chodavaram APMC', commodity: 'Paddy(Common)' },
+    { ...row, ...area, market: 'Narsipatnam APMC', commodity: 'Paddy(Dhan)(Common)' },
+    { ...row, ...area, market: 'Yellamanchili APMC', commodity: 'Paddy(Fine/Superfine/Grade A)' },
+    { ...row, ...area, market: 'Visakhapatnam APMC', commodity: 'Rice' },
+    { ...row, ...area, market: 'Kovur APMC', commodity: 'Paddy(Basmati)' },
+    { ...row, market: 'Enumamula APMC', commodity: 'Paddy(Common)' },
+  ];
+  const markets = crop => officialRows(prices, area, crop).map(market => market.market);
+  assert.deepEqual(markets('paddy'), ['Chodavaram APMC', 'Narsipatnam APMC']);
+  assert.deepEqual(markets('crop-620'), ['Yellamanchili APMC']);
+  assert.deepEqual(markets('crop-3'), ['Visakhapatnam APMC']);
+  assert.deepEqual(markets('crop-343'), ['Kovur APMC']);
+});
+
 test('normalizes official field names, dates, prices, district aliases and missing market costs', () => {
   const [record] = officialRows([{ ...row, district: 'Warangal (Urban)' }], 'warangal', 'tomato');
   assert.equal(record.date, '2025-01-15');
