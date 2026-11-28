@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { crops, regions, demoData, fixed, normalizeDigits } from './public/domain.mjs';
+import { crops, regions, demoData, fixed, normalizeDigits, officialSource, indiaDate } from './public/domain.mjs';
 
 export const endpoint = 'https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070';
 const snapshot = JSON.parse(readFileSync(new URL('./data/agmarknet-2023-10-18.json', import.meta.url), 'utf8'));
@@ -21,12 +21,13 @@ export function reportDate(value) {
   return Number.isFinite(+date) && date.toISOString().startsWith(iso) ? iso : null;
 }
 
-export function officialRows(records, region, crop) {
+export function officialRows(records, region, crop, provenance = {}) {
   const area = regions[region];
   const districts = new Set(area.districts.map(canonical));
   const unique = new Map();
   const conflicts = new Set();
-  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const today = indiaDate(provenance.now);
+  const classification = value => ['', 'na', 'other', 'others', 'unknown', 'notavailable', 'ungraded'].includes(canonical(value)) ? null : value;
   for (const source of records) {
     if (!source || typeof source !== 'object') continue;
     const row = Object.fromEntries(Object.entries(source).map(([key, value]) =>
@@ -38,20 +39,26 @@ export function officialRows(records, region, crop) {
     const min = fixed(row.minprice ?? '', 2, 100000000);
     const max = fixed(row.maxprice ?? '', 2, 100000000);
     if (!date || date > today || !row.market || !paisePerQuintal ||
-        (min !== null && min > paisePerQuintal) || (max !== null && max < paisePerQuintal) ||
-        [row.variety, row.grade].some(value => ['', 'na', 'other', 'others', 'unknown', 'notavailable', 'ungraded'].includes(canonical(value)))) continue;
+        (min !== null && min > paisePerQuintal) || (max !== null && max < paisePerQuintal)) continue;
     const id = JSON.stringify([canonical(row.district), canonical(row.market), canonical(row.variety), canonical(row.grade), date]);
-    if (unique.has(id) && unique.get(id).paisePerQuintal !== paisePerQuintal) conflicts.add(id);
+    if (unique.has(id)) {
+      const existing = unique.get(id);
+      if (existing.paisePerQuintal !== paisePerQuintal || existing.min !== min || existing.max !== max) conflicts.add(id);
+      continue;
+    }
     unique.set(id, {
-      id, market: row.market, marketTe: Object.hasOwn(marketTranslations, row.market) ? marketTranslations[row.market] : undefined, district: row.district, state: row.state, variety: row.variety, grade: row.grade,
-      date, paisePerQuintal, transport: '', selling: '',
+      id, market: row.market, marketTe: Object.hasOwn(marketTranslations, row.market) ? marketTranslations[row.market] : undefined, district: row.district, state: row.state, variety: classification(row.variety), grade: classification(row.grade),
+      date, paisePerQuintal, min, max, commodity: row.commodity, comparable: Boolean(classification(row.variety) && classification(row.grade)),
+      priceUnit: 'INR/quintal', source: provenance.source || officialSource,
+      fetchedAt: provenance.fetchedAt || null, snapshotDate: provenance.snapshotDate || null, transport: '', selling: '',
     });
   }
   return [...unique.values()].filter(row => !conflicts.has(row.id));
 }
 
-export function createPriceProvider({ key, request = fetch, ttl = 5 * 60 * 1000 } = {}) {
+export function createPriceProvider({ key, request = fetch, ttl = 5 * 60 * 1000, maxCacheAge = 86400000, clock = Date.now } = {}) {
   const cache = new Map();
+  const saved = new Map();
   const apiKey = key?.trim();
   async function read(area, crop) {
     const records = [];
@@ -79,7 +86,7 @@ export function createPriceProvider({ key, request = fetch, ttl = 5 * 60 * 1000 
 
   return async (region, crop, source = 'government') => {
     if (source === 'demo') return demoData(region, crop);
-    const archiveRows = officialRows(snapshot.records, region, crop);
+    const archiveRows = officialRows(snapshot.records, region, crop, { source: snapshot.source, snapshotDate: snapshot.report_date });
     const unavailable = reason => ({
       kind: 'unavailable', reason, rows: [],
       archiveAvailable: source === 'government' && archiveRows.length > 0,
@@ -92,16 +99,26 @@ export function createPriceProvider({ key, request = fetch, ttl = 5 * 60 * 1000 
     const area = regions[region];
     const cacheKey = area.state + '/' + crop;
     let entry = cache.get(cacheKey);
-    if (!entry || entry.expires < Date.now()) {
-      const pending = read(area, crop);
-      entry = { pending, expires: Date.now() + ttl };
+    if (!entry || entry.expires <= clock()) {
+      const pending = read(area, crop).then(records => {
+        const report = { records, time: clock() };
+        saved.set(cacheKey, report);
+        return report;
+      });
+      entry = { pending, expires: clock() + ttl };
       cache.set(cacheKey, entry);
       pending.catch(() => { if (cache.get(cacheKey) === entry) cache.delete(cacheKey); });
     }
     try {
-      const rows = officialRows(await entry.pending, region, crop);
+      const report = await entry.pending;
+      const rows = officialRows(report.records, region, crop, { now: new Date(clock()), fetchedAt: new Date(report.time).toISOString() });
       return rows.length ? { kind: 'official', rows } : unavailable('no-records');
     } catch {
+      const report = saved.get(cacheKey);
+      if (report && clock() - report.time <= maxCacheAge) {
+        const rows = officialRows(report.records, region, crop, { now: new Date(clock()), fetchedAt: new Date(report.time).toISOString() });
+        if (rows.length) return { kind: 'cached', rows };
+      }
       return unavailable('feed-unavailable');
     }
   };

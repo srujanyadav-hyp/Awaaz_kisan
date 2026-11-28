@@ -1,55 +1,51 @@
 # Awaaz Kisan
 
-A mobile-first mandi price comparison prototype for the Scaler × Wispr Flow hackathon. Describe a sale in Telugu or English, confirm the details, and compare your local trader’s offer with estimated proceeds at comparable mandis after costs.
+A mobile-first, Telugu and English mandi price comparison prototype for the Scaler × Wispr Flow hackathon. A farmer offered a price by a local trader can see reported mandi prices and compare what they might take home after transport and selling costs.
 
-## Start the app
+## Run locally
 
-**With Docker**
+Use Docker Compose:
 
 ```sh
 docker compose up --build
 ```
 
-**With Node.js 22 or newer**
+Or use Node.js 22 or newer:
 
 ```sh
-npm start
+npm ci
 npm test
+npm start
 ```
 
-Open [http://127.0.0.1:4173](http://127.0.0.1:4173). No installation of application dependencies or API credential is needed. The first Docker build downloads the official Node base image. Compose publishes only to localhost. Set `AWAAZ_PORT` to change the host port.
+Open [http://127.0.0.1:4173](http://127.0.0.1:4173). The app has no external package dependencies. Both startup paths accept an empty API key. Compose publishes to the host’s loopback address. Set `AWAAZ_PORT` to change the Compose host port.
 
-## Two-minute walkthrough
+## Try it as a farmer
 
-1. Tap **Speak**. Use your phone keyboard mic or the shortcut from the installed Wispr Flow app. You can type or paste in the same field. Tap **Choose crop** to start by hand.
-2. Tap **Check details**. Tap a picture tile to correct your crop, place, weight or offer. Corrections stay in the sale when you go back. Check **Local costs** if you pay any.
-3. Tap **Compare prices**. For government data, choose the matching variety and grade, then one mandi. Use **Add costs** for the trip and sale fees. View the two amounts side by side or tap **Listen**.
-4. Use **New offer** to compare an updated trader price. Change the selected mandi to compare a different market.
-5. On the first screen, **Try a fictional example** opens a 500 kg Warangal example. Enumamula gives an example take-home of ₹11,100 against ₹9,000 locally. If government prices are unavailable, matching old reports and fictional prices are separate choices.
+1. Tap **Speak** and dictate into the field using the installed Wispr Flow app, or type in the same field. **Choose crop** starts with the editable tiles. At minimum, tell the app a crop and place, such as “What is the price of tomatoes near Madanapalle?”
+2. Tap **Check details** and review the four picture tiles for crop, place, weight and local offer. Tap any tile to correct it. Only crop and place are required for **Discover prices**.
+3. Browse reported rates together. Each group shows its variety, grade and report date. Adding weight reveals estimated gross proceeds. Select a mandi to focus on its comparison.
+4. Confirm the local offer, local selling costs, round-trip transport, and other mandi selling costs. Use zero when an expense really is zero. The two take-home amounts then appear together. **Listen** reads the comparison with a compatible system voice.
+5. Use **Speak a change** or the manual controls to revise a value. Preview and apply supported dictated changes. Back navigation keeps your sale details. Switching mandis keeps each market’s saved costs, and changing weight asks you to reconfirm them.
 
-Wispr Flow is a separate app. This site receives only the text placed in the field and never asks for microphone access. Dictation, manual corrections, and calculations happen in the browser. The price request sends the selected crop, market area and requested data source to the app server. [Wispr Flow setup guide](https://docs.wisprflow.ai/articles/3152211871-setup-guide)
+**Try a fictional example** starts the Madanapalle-area tomato scenario. At 500 kg and a local offer of ₹8/kg, explicitly confirm zero local costs. Select Punganur, enter ₹1,000 transport and ₹200 selling costs, and expect ₹6,300 at the mandi versus ₹4,000 locally. Revise the offer to ₹13/kg and the local estimate rises to ₹6,500. You can also start independently and choose fictional prices after a government lookup returns unavailable. [Validation and manual test cases](docs/PRODUCT_VALIDATION_REPORT.md)
 
-## Prices and calculations
+## Wispr Flow
 
-- The covered market areas are Warangal and Hyderabad in Telangana, and Madanapalle in Andhra Pradesh. Supported crops are tomato, onion, and green chilli. Market areas use a small set of named reporting districts. The prototype does not calculate road distances.
-- If a matching historical report exists, choose **Try an old government report** to open the bundled snapshot. Its **16 source records** come from the Directorate of Marketing and Inspection’s AGMARKNET export dated **18 October 2023**. The snapshot preserves source values and only changes field names. It covers tomato, onion, and green chilli rows in the selected districts where records exist. Reported market names are retained, with Telugu transliterations for known entries. Attribution and the original export’s SHA-256 are in the dataset file. The extraction script can reproduce it from the original XML.
-- The app shows fictional prices only through an explicit example action. If a real request returns no comparable current rows, the app displays a no-price message.
-- Configure `DATA_GOV_IN_API_KEY` as a server environment variable to request the government feed. With Compose, this can come from a local ignored `.env` file. The app dates the returned reports. If the feed is unavailable or returns no matching prices, it shows a no-results message and offers a matching archive when available. The key stays on the server.
-- Government rows are grouped by exact crop, variety, grade, and report date. The app uses the newest available report date for each group and asks the farmer to select a matching group. Unknown varieties and grades, conflicting duplicate rows and invalid prices are excluded. The displayed modal price is in rupees per quintal.
-- **Local take-home** = quantity × the confirmed offer per unit − the confirmed local costs.
-- **Mandi take-home** = quantity in quintals × reported modal price − total round-trip transport − total selling costs. Both costs must be entered before an official estimate is shown. **Difference** = mandi take-home − local take-home. Gross is rounded once to the nearest paise. A negative result remains visible.
-- These are estimates. Check the current rate, sale terms and costs with the mandi before travelling.
+**Speak** and **Speak a change** open standard editable text fields. Start dictation with the installed Wispr Flow app’s device shortcut or keyboard. The site receives the resulting text and asks you to review it. Typing and pasting work in those same fields. The app processes the transcript and calculations in the browser, and sends crop, area, and data-source selection to the price server. The **Listen** button uses device speech synthesis. When a compatible voice is unavailable, the comparison stays readable and the app explains the fallback. [Wispr Flow dictation guide](https://docs.wisprflow.ai/articles/6409258247-starting-your-first-dictation)
 
-Sources and reuse terms: [Government price catalog](https://data.gov.in/catalog/current-daily-price-various-commodities-various-markets-mandi) · [Original AGMARKNET XML export](https://www.data.gov.in/files/ogd20/ogdpv2dms/s3fs-public/Date-Wise-Prices-all-Commodity.xml) · [Government Open Data License – India](https://www.data.gov.in/sites/default/files/NDSAP_OpenDataLicense.pdf)
+## Market data and calculations
 
-## Verification and submission
+- Supported crops are tomato, onion, and green chilli. Covered areas are Warangal and Hyderabad in Telangana, and Madanapalle and Punganur in Andhra Pradesh. Results use explicitly listed reporting districts. Distances and transport charges are supplied by the farmer.
+- For current government requests, put `DATA_GOV_IN_API_KEY` in the server environment or a locally ignored `.env` file for Compose. The government feed’s report date determines freshness. A recently fetched report can still have an older reporting date. The server can show separately labelled saved government results after a failed request for up to 24 hours after retrieval.
+- **Old government report** opens a matching extract from the **18 October 2023** Directorate of Marketing and Inspection export. The 16 original source rows, source attribution, and checksum are bundled. **Fictional prices** require an explicit action and are labelled throughout the journey. Ordinary requests can return an honest no-results state.
+- A mandi’s newest row for each classification is grouped with matching crop, variety, grade, and report date. Incomplete classifications are visible as price references. A government modal rate represents the reported prevailing wholesale price. The app shows the source rate in ₹/quintal and its converted rate in ₹/kg.
+- **Gross** = farm lot weight × reported mandi rate, rounded once to paise. **Mandi take-home** = gross − round-trip transport − other mandi selling costs. **Local take-home** = lot weight × trader offer − local costs. **Difference** = mandi take-home − local take-home. The app uses integer paise, retains losses, and withholds the final comparison until both sides have complete valid expenses.
 
-- **17 automated tests passed** on Node.js 24.14.0. The suite covers novel Telugu and English transcripts, ambiguous inputs, unit conversion, paise rounding, costs and revised offers, price grouping, official response handling, retries and HTTP routes.
-- **Browser checks passed** at 1,440 px desktop and 390 px and 320 px phone widths. Checks covered the guided and novel flows, validation and keyboard focus, switching historical and fictional data, official cost entry, offer revision, and the Telugu audio fallback in the test browser. Physical phone dictation and audible Telugu playback still need a device with a working language setup.
-- **Government access verified** by downloading the official XML export over HTTPS. The keyless API request returned HTTP 400. A credentialed check returned HTTP 200 and the app received matching official Hyderabad and Madanapalle tomato reports dated 28 November 2026. The app also correctly showed no comparable Warangal onion rows from that request.
-- **Docker Compose** YAML parsed successfully. The host had no Docker runtime, so image build and container startup still need verification. The same app and HTTP routes started successfully through Node.js.
-- **Public submission** requires an approved public Git repository and a Docker-capable host. Build from the root `Dockerfile`, bind to `0.0.0.0`, use the platform’s `PORT` or the default 4173, and use `/health` for the health check. The historical and fictional demo paths require no hosting secrets. Add the optional government API key using the host’s secret settings. Submit both verified public URLs.
+These are estimates. Verify the rate and sale terms before travelling. Parsing supports the named crops and areas, common English and Telugu patterns, and a bounded set of mixed and Romanized Telugu phrases. An unrecognized or ambiguous detail can be entered manually. [Government price catalog](https://data.gov.in/catalog/current-daily-price-various-commodities-various-markets-mandi) · [Original AGMARKNET export](https://www.data.gov.in/files/ogd20/ogdpv2dms/s3fs-public/Date-Wise-Prices-all-Commodity.xml) · [Government Open Data License – India](https://www.data.gov.in/sites/default/files/NDSAP_OpenDataLicense.pdf)
 
-## Design and assets
+## Design and submission
 
-Design research drew on Kiarash Moazzez’s [AI Design Skills](https://github.com/kiarashmoazzez/ai-design-skills) and its [MIT license](https://raw.githubusercontent.com/kiarashmoazzez/ai-design-skills/main/LICENSE), the open-source [GOV.UK Design System input guidance](https://design-system.service.gov.uk/components/text-input/) and [WCAG 2.2](https://www.w3.org/TR/WCAG22/). The team’s interface uses original code and artwork. No external design scripts were installed or run. The farmers, farmland and sale clipboard are original static 3D illustrations. The foreground shows a sack of pulses spilling beside a basket of vegetables and maize. The layout applies the design-token and usability-audit guidance through shared colors and spacing, short action labels, visible keyboard focus, and large tap targets. Manrope, Fraunces and Noto Sans Telugu are self-hosted, with their SIL Open Font License notices in `licenses/`.
+The original agricultural illustrations show farmers with a sack of pulses, a basket of vegetables and maize. Shared styles and large labelled controls keep the voice, manual and result steps visually consistent. Design research used the MIT-licensed AI Design Skills repository, GOV.UK form guidance and WCAG 2.2. No repository scripts were executed. The Manrope, Fraunces, and Noto Sans Telugu font notices are in `licenses/`. [AI Design Skills](https://github.com/kiarashmoazzez/ai-design-skills) · [MIT license](https://raw.githubusercontent.com/kiarashmoazzez/ai-design-skills/main/LICENSE) · [GOV.UK text input](https://design-system.service.gov.uk/components/text-input/) · [WCAG 2.2](https://www.w3.org/TR/WCAG22/)
+
+For an approved public deployment, build from the root Dockerfile, bind to `0.0.0.0`, and use the host’s `PORT` or 4173. The health endpoint is `/health`. Configure the optional government key as a hosting secret. The hackathon submission needs both a public repository and a verified hosted URL. [Refinement report](docs/PRODUCT_REFINEMENT_REPORT.md) · [Validation report](docs/PRODUCT_VALIDATION_REPORT.md)

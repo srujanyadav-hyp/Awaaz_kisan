@@ -1,0 +1,75 @@
+# Awaaz Kisan validation
+
+**READY AFTER IDENTIFIED FIXES**
+
+Validation ran on 28 November 2026. The local app, its supported browser journeys, and its no-key behavior were verified. The final submission still needs a container smoke test, genuine dictation and supported audio on a device, and a public deployment check.
+
+## Automated and environment checks
+
+| Executed check | Expected | Actual |
+| --- | --- | --- |
+| `npm ci --ignore-scripts --offline --no-audit --no-fund` on Node 24.14.0 | Clean installation from the lockfile | Passed. No package dependencies required. |
+| `npm test` | Passing parser, calculation, data, and HTTP tests | 24 passed, 0 failed, 0 skipped. 15 domain tests and 9 data/HTTP tests. |
+| `node --check` for every `.mjs` and `git diff --check` | Valid syntax and clean diff whitespace | Passed. This is native JavaScript served directly. The project has no separate transpile, type-check or lint command. |
+| Local Node startup and HTTP checks | App and health reachable with no API key, correct routes and source responses | Passed on loopback port 4173. `/health` returned `{"ok":true}`. The `/api/status` endpoint reported the government feed unconfigured. The suite requested the app, assets, health, invalid inputs and explicit fictional prices. |
+| Parse `compose.yaml` and inspect the Dockerfile | Host port resolves to container port 4173, the app binds to all container interfaces, and an empty key is valid | YAML parsed. Found `127.0.0.1:${AWAAZ_PORT:-4173}:4173`, `HOST=0.0.0.0`, and a health probe. |
+| `docker build -t awaaz-kisan:validation .` and `docker compose up --build` | Image builds and the running container responds from the host | Both commands stopped at `docker: command not found`. Docker and Podman commands were unavailable. Container build, startup, health and host reachability remain unverified. |
+| Review tracked files and credential handling | Credential is server-side and absent from the repository | No tracked `.env` or unexpected long hex token in tracked text. Tests also checked that the simulated API credential stays out of normalized responses. |
+
+The parser tests cover price-only and weight-only intents, unfamiliar English and Telugu inputs, bounded mixed inputs, Telugu digits, kg/quintal/tonne conversions, both price units, variable word order and directed multi-field corrections. They also cover unknown, conflicting, missing, negative, unsupported and out-of-range inputs. Data tests cover dates, incompatible classifications, network failures, invalid rows, malformed reports, pagination, duplicate handling and expiry. Calculation checks cover missing costs, confirmed zero costs, exact equality, loss, decimal price, conversion and paise rounding.
+
+## Browser journeys
+
+| Journey | Expected | Observed |
+| --- | --- | --- |
+| Discover with crop and place | Find prices without weight or offer | Passed with a novel English tomato query. A no-key response showed recovery only. Explicitly opening the old government report displayed three dated rows. Adding five quintals through the shared text field displayed gross estimates of ₹5,800, ₹4,500 and ₹5,000. |
+| Compare a complete sale | See both take-home amounts after all costs | Passed with the explicit fictional example. Punganur had no comparison delta until expenses were confirmed. Applying the local, round-trip and selling costs produced ₹4,000 locally, ₹6,300 at the mandi and a ₹2,300 difference. |
+| Change the local offer | Retain mandi costs and recalculate the comparison | Passed. A dictated-text revision to ₹13/kg produced a ₹6,500 local estimate and a ₹200 lower mandi estimate. |
+| Switch markets | Preserve each market’s expenses | Passed. Madanapalle used its own ₹600 transport and ₹200 selling costs and showed ₹5,200. Returning to Punganur restored ₹6,300 with its earlier costs. |
+| Go back and correct weight | Preserve other sale fields and withhold stale estimates | Passed. The ₹13 offer and selected mandi persisted. Changing weight from 500 to 700 kg retained visible expense inputs and withheld the difference until both sides were reconfirmed. The resulting comparison showed ₹200 more at the mandi. |
+| Complete the Telugu flow | Read and operate the core journey in Telugu | Passed in the browser using Telugu strings, localized controls and a Telugu expense phrase entered into the dictation field. The comparison showed ₹4,000, ₹6,300 and ₹2,300 with Telugu labels. |
+| Handle unavailable government data | Offer recovery and require explicit choice of example data | Passed. Price discovery without a key showed the unavailable state. No fictional row appeared until requested. The dated archive and fictional option led to visibly separate results. |
+| Handle unavailable Telugu speech synthesis | Explain the issue and preserve text results | Passed in the test browser. **Listen** showed the Telugu no-voice message and the readable comparison remained in place. |
+| Handle loading, incomplete classifications, and scope changes | Show status, keep incomplete rows reference-only, and clear irrelevant results | Passed against a controlled loopback fixture. The delayed response showed loading. The same-day label was displayed, and only the fully classified row had a Compare action. Changing crop cleared the former results. |
+
+## Calculation evidence
+
+The following is a **fictional** 500 kg tomato scenario. The local offer is ₹8/kg and local expenses are explicitly zero, so the local take-home is ₹4,000.
+
+| Mandi | Rate | Gross | Round-trip + other selling costs | Take-home |
+| --- | ---: | ---: | ---: | ---: |
+| Madanapalle | ₹12/kg | ₹6,000 | ₹600 + ₹200 | ₹5,200 |
+| Punganur | ₹15/kg | ₹7,500 | ₹1,000 + ₹200 | ₹6,300 |
+| Palamaner | ₹17/kg | ₹8,500 | ₹2,500 + ₹200 | ₹5,800 |
+
+All three lines passed the automated exact-value fixture. The browser independently verified Punganur, Madanapalle and the offer revision. Punganur had the highest estimated take-home in this scenario. At the revised ₹13/kg local rate, the local side was ₹6,500 and Punganur was ₹200 lower. These figures exercise the calculations and carry no claim about actual wholesale rates.
+
+## Government provenance
+
+- The public API endpoint returned HTTP 400 without a key. A prior credentialed check for this project returned HTTP 200 and matching Hyderabad and Madanapalle tomato records with a reporting date of 28 November 2026. This refinement run used a clean no-key startup and controlled fixtures for the configured-feed cases. A fresh credentialed check on the final deployment remains pending.
+- The bundled official extract contains 16 records dated **18 October 2023**. Regenerating it from the downloaded original XML produced a byte-for-byte match. The XML SHA-256 was `0df451235fe6f11c517947daea136254c937a20703425f377ca69310dbc2cb06`. The actual archive was opened in the app and displayed the original date and unit.
+- Controlled tests covered today’s date treatment, older reports, timestamps and cached fallback after failure. Synthetic records were used only in test runs. Government and example responses remain distinct. [Official government catalog](https://data.gov.in/catalog/current-daily-price-various-commodities-various-markets-mandi) · [Official report resource](https://data.gov.in/resource/current-daily-price-various-commodities-various-markets-mandi) · [Original XML](https://www.data.gov.in/files/ogd20/ogdpv2dms/s3fs-public/Date-Wise-Prices-all-Commodity.xml)
+
+## Visual and accessibility checks
+
+The rendered comparison was checked in English and Telugu at 360, 390, 768 and 1440 CSS pixels. Each viewport showed both amounts without horizontal overflow. A 360 px stress case used `999 tonnes` and an offer of `₹1000000 per kg`. The amounts used the stacked layout and the document width stayed at 360 px. The accompanying evidence includes 360 px English large totals, 390 px Telugu comparison, and 768 px and 1440 px English discovery.
+
+Keyboard Enter on **Speak** focused the editable field. The checked forms use named controls, field error relationships and a visible focus ring. Loading and result-change regions have status semantics. Main controls use a minimum 44 px target, and styles contain no animation or motion transitions. Calculated contrast for sampled color tokens was at least 6.41:1 for body text, 5.45:1 for focus against the canvas, and 3.84:1 for control borders against paper. A screen-reader speech walkthrough and native phone keyboard interaction remain unexecuted. Accessibility verification was limited to the sampled states.
+
+## Remaining release checks
+
+| Priority | Finding or open verification |
+| --- | --- |
+| P0 | No critical issue reproduced in the exercised local workflows. The public submission remains gated by the outstanding deployment and runtime verification. |
+| P1 | Run the container build and Compose startup on a Docker-capable host. Verify direct navigation to the app and `/health`, no-secret startup, unavailable government data, and the explicit fictional comparison. Verify public HTTPS routes and a credentialed government lookup after a deployment is authorized. |
+| P1 | Run genuine Wispr Flow dictation with a microphone and supported device configuration. The browser verified the editable handoff and resulting text behavior. Native recognition of English, Telugu, crop names, place names and units is pending. |
+| P2 | Verify audible Telugu and English results, stop playback, native phone keyboard behavior and screen-reader announcements on the intended device. The incompatible-voice fallback passed. |
+| P2 | Crop, area and language-pattern coverage are bounded. Independent inputs outside the supported scope may require manual entry or a different reporting area. |
+| P3 | The English compact weight label uses the singular unit name in the 999-tonne stress case. |
+
+### Exact device checks
+
+1. Install and enable Wispr Flow and choose the relevant language. Open Awaaz Kisan, tap **Speak**, then start the native shortcut or keyboard. Say “What price are tomatoes fetching near Madanapalle?” in English. Verify Wispr inserts real text and only crop and place are needed to proceed.
+2. Switch to Telugu in the site and in the device’s dictation settings as applicable. Say “నేను మదనపల్లెలో ఐదు క్వింటాళ్ల టమాటా అమ్మాలి. స్థానిక వ్యాపారి కిలోకు ఎనిమిది రూపాయలు ఇస్తున్నారు.” On **Check details**, review tomato, Madanapalle, 5 quintals and ₹8/kg. Correct a mistranscription with a tile if needed.
+3. Explicitly choose fictional prices and select Punganur. In **Speak a change**, use native dictation to say “Local selling costs are zero rupees. Transport to Punganur is one thousand rupees. Other expenses are two hundred rupees.” Review and apply. Expect ₹6,300 versus ₹4,000. Dictate “The trader now offers thirteen rupees per kilogram” and expect ₹200 less at the mandi.
+4. With matching Telugu and English voices enabled, press **Listen** before and after revising the offer. Confirm the voiced market, currency and updated cost comparison match the screen, and **Stop** works. With Telugu unavailable, confirm the readable fallback. Tab or use VoiceOver/TalkBack through Speak, confirmation, market selection, costs and results, and check that state updates and errors are announced. [Wispr Flow dictation guide](https://docs.wisprflow.ai/articles/6409258247-starting-your-first-dictation)

@@ -1,4 +1,4 @@
-import { crops, regions, sample, snapshotURL, officialSource, parseTranscript, applyTranscript, validateLot, calculateLocal, estimateMarket, fixed, groupRows, units } from './domain.mjs';
+import { crops, regions, sample, snapshotURL, officialSource, parseTranscript, interpretTranscript, interpretUpdate, applyTranscript, validateLot, calculateLocal, estimateMarket, fixed, discoveryGroups, indiaDate, lotGrams, units } from './domain.mjs';
 import { strings } from './strings.mjs';
 
 const by = id => document.getElementById(id);
@@ -41,6 +41,15 @@ let parsed = parseTranscript('');
 let lot = { ...parsed };
 let detail = '';
 let errors = {};
+let extracted = new Set();
+let confirmed = new Set();
+let ambiguous = {};
+let localCostGrams = null;
+let localCostValue = '';
+let updateVoice = false;
+let voiceDraft = '';
+let voicePending = null;
+let voiceIssue = '';
 let priceSource = 'government';
 let dataset = null;
 let selectedGroup = '';
@@ -62,6 +71,9 @@ const moneyFormats = [0, 2].map(digits => new Intl.NumberFormat('en-IN', {
 }));
 const money = value => moneyFormats[value % 100 === 0 ? 0 : 1].format(value / 100);
 const dateLabel = date => new Intl.DateTimeFormat(lang === 'te' ? 'te-IN' : 'en-IN', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(date + 'T00:00:00Z'));
+const ratePerKg = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 4, minimumFractionDigits: 0 });
+const kgRate = row => ratePerKg.format(row.paisePerQuintal / 10000);
+const daysOld = date => (Date.parse(indiaDate()) - Date.parse(date)) / 86400000;
 const cropImage = crop => `<img class="crop-picture" src="/assets/crop-${crop}.webp" width="52" height="52" alt="">`;
 const rupee = '<span class="rupee-symbol" aria-hidden="true">₹</span>';
 
@@ -79,9 +91,11 @@ function header() {
 }
 
 function steps() {
-  const symbols = ['mic', 'check', 'scale'];
-  return `<ol class="steps">${L.steps.map((label, index) =>
-    `<li class="${index < step ? 'done' : ''}" ${index === step ? 'aria-current="step"' : ''}><span class="step-icon">${icon(symbols[index])}</span><span>${e(label)}</span></li>`).join('')}</ol>`;
+  const symbols = ['mic', 'check', 'mandi', 'scale'];
+  const stage = step === 2 && selectedMarket ? 3 : step;
+  const labels = [L.steps[0], L.steps[1], L.discover, L.compareStage];
+  return `<ol class="steps">${labels.map((label, index) =>
+    `<li class="${index < stage ? 'done' : ''}" ${index === stage ? 'aria-current="step"' : ''}><span class="step-icon">${icon(symbols[index])}</span><span>${e(label)}</span></li>`).join('')}</ol>`;
 }
 
 function dictation() {
@@ -134,7 +148,8 @@ function unitField(field, label, current, unit, isOffer, error) {
 function editTile(field, value, hint, symbol) {
   return `<button class="sale-tile ${errors[field] ? 'invalid-tile' : ''}" type="button" id="tile-${field}" data-action="tile" data-field="${field}"
     aria-expanded="${detail === field}" aria-controls="tile-editor">
-    <span class="tile-icon">${symbol}</span><span class="tile-text"><span>${e(L[field])}</span><strong>${e(value || hint)}</strong></span>${icon('edit')}</button>`;
+    <span class="tile-icon">${symbol}</span><span class="tile-text"><span>${e(L[field])}</span><strong>${e(value || hint)}</strong>${ambiguous[field] || (value && extracted.has(field)) || (value && confirmed.has(field)) ?
+    `<small>${e(ambiguous[field] ? L[field === 'region' ? 'confirmPlace' : ambiguous[field]] : extracted.has(field) ? L.unconfirmed : L.confirmed)}</small>` : ''}</span>${icon('edit')}</button>`;
 }
 
 function detailEditor() {
@@ -152,6 +167,7 @@ function detailEditor() {
   return `<div class="editor" id="tile-editor">
     ${field === 'localCosts'
       ? `<div class="field"><label for="detail-localCosts">${e(L.localCosts)} (₹)</label>
+          ${localCostValue !== '' && localCostGrams !== lotGrams(lot) ? `<p class="field-hint">${e(L.reconfirm)}</p>` : ''}
           ${input('detail-localCosts', lot.localCosts, Boolean(error), error ? 'localCosts-error' : '')}
           ${error ? errorText('localCosts-error', error) : ''}</div>`
       : unitField('detail-' + field, L[field], lot[field], lot[field + 'Unit'], field === 'offer', error)}
@@ -176,15 +192,16 @@ function confirm() {
         ${editTile('offer', lot.offer && '₹' + lot.offer + ' / ' + L.units[lot.offerUnit], L.addOffer, rupee)}
       </div>
       ${detail === 'localCosts' ? '' : detailEditor()}
-      ${action(L.localCosts + (cost === null ? '' : ' · ' + money(cost)), 'tile', 'edit', 'text-btn local-costs',
+      ${action(L.localCosts + (cost === null ? ' · ' + L.unknown : ' · ' + money(cost)), 'tile', 'edit', 'text-btn local-costs',
         'id="tile-localCosts" data-field="localCosts" aria-controls="tile-editor" aria-expanded="' + (detail === 'localCosts') + '"')}
       ${detail === 'localCosts' ? detailEditor() : ''}
       ${Object.values(errors).some(Boolean) ? errorText('confirm-error', L.invalid) : ''}
       <div class="primary-actions">
-        <button class="button solid" type="submit" value="compare">${icon('scale')}<span>${e(L.compare)}</span></button>
+        <button class="button solid" type="submit" value="compare">${icon('scale')}<span>${e(L.discover)}</span></button>
         ${action(L.back, 'back', '', 'button outline')}
       </div>
-    </form>`;
+    </form>
+    ${voiceWorkspace()}`;
 }
 
 function sideArt() {
@@ -193,20 +210,26 @@ function sideArt() {
     : '<div class="review-side"><img src="/assets/sale-checklist.webp" width="520" height="520" alt=""></div>';
 }
 
-function groups() { return groupRows(dataset?.rows || []); }
+function groups() { return discoveryGroups(dataset?.rows || []); }
 function activeGroup() { return groups().find(group => group.key === selectedGroup); }
 function activeMarket(group = activeGroup()) { return group?.rows.find(row => row.id === selectedMarket); }
 function marketName(row) { return lang === 'te' && row.marketTe ? row.marketTe : row.market; }
-function costsFor(row) { return costs.get(row.id) || { transport: row.transport, selling: row.selling }; }
+function costsFor(row) { return costs.get(row.id) || { transport: '', selling: '', grams: null }; }
+function localEstimate() {
+  return calculateLocal({ ...lot, localCosts: localCostGrams === lotGrams(lot) ? localCostValue : '' });
+}
+function costsOutdated(row) {
+  return costs.has(row.id) && costsFor(row).grams !== lotGrams(lot);
+}
 function estimate(row, local) {
   if (!row) return null;
   const values = costsFor(row);
-  return estimateMarket(row, local.grams, values.transport, values.selling, local.net);
+  return estimateMarket(row, local.grams, costsOutdated(row) ? '' : values.transport, costsOutdated(row) ? '' : values.selling, local.net);
 }
 
 function sourceLabel() {
   if (!dataset || dataset.kind === 'unavailable') return '';
-  return L[{ demo: 'demoTitle', snapshot: 'archiveTitle', official: 'officialTitle' }[dataset.kind]];
+  return L[{ demo: 'demoTitle', snapshot: 'archiveTitle', official: 'officialTitle', cached: 'cachedTitle' }[dataset.kind]];
 }
 
 function costForm(row) {
@@ -219,7 +242,7 @@ function costForm(row) {
       <div class="field"><label for="market-transport">${e(L.transport)}</label>${input('market-transport', draft.transport, travelInvalid, travelInvalid ? 'cost-error' : '')}</div>
       <div class="field"><label for="market-selling">${e(L.selling)}</label>${input('market-selling', draft.selling, sellingInvalid, sellingInvalid ? 'cost-error' : '')}</div>
     </div>
-    <p class="field-hint">${e(L.costHelp)}</p>
+    <p class="field-hint">${e(costsOutdated(row) ? L.reconfirm : L.costHelp)}</p>
     ${costError ? errorText('cost-error', L.requiredCosts) : ''}
     <button type="submit" class="button solid">${icon('check')}${e(L.save)}</button>
   </form>`;
@@ -233,76 +256,130 @@ function offerForm() {
   </form>`;
 }
 
-function marketPickers(list, group) {
-  return `<div class="result-pickers">
-    ${dataset.kind !== 'demo' ? `<div class="field"><label for="variety-group">${e(L.group)}</label>
-      ${select('variety-group', L.group, [['', L.choose], ...list.map(item => [item.key,
-        (item.variety === 'Local' ? L.localVariety : item.variety) + ' / ' + item.grade + ' · ' + dateLabel(item.date)])], selectedGroup)}
-      ${group ? '' : `<p class="field-hint">${e(L.skipGroup)}</p>`}</div>` : ''}
-    ${group ? `<div class="field"><label for="market-select">${e(L.mandi)}</label>
-      ${select('market-select', L.mandi, [['', L.chooseMandi], ...group.rows.map(row => [row.id, marketName(row)])], selectedMarket)}</div>` : ''}
-  </div>`;
+function availableClass(value, missing) {
+  return value === 'Local' ? L.localVariety : value || missing;
+}
+
+function discovery(list, local) {
+  return `<section class="market-discovery" aria-labelledby="stage-heading">
+    <p class="field-hint">${e(L.scope)} · ${e(L.scopeText[lot.region])}</p>
+    <p class="field-hint">${e(dataset.kind === 'demo' ? L.discoveryHelp : L.reportedModal + '. ' + L.discoveryHelp)}</p>
+    ${list.map(group => `<section class="market-group" aria-label="${e(availableClass(group.variety, L.noVariety) + ' · ' + availableClass(group.grade, L.noGrade))}">
+      <h3>${e(availableClass(group.variety, L.noVariety))} · ${e(availableClass(group.grade, L.noGrade))}</h3>
+      <ul class="market-rows">${[...group.rows].sort((a, b) => group.variety && group.grade ? b.paisePerQuintal - a.paisePerQuintal : marketName(a).localeCompare(marketName(b))).map(row => {
+        const gross = estimate(row, local).gross;
+        const place = row.district || row.state;
+        return `<li><div class="market-row">
+          <div><h4>${icon('mandi')}${e(marketName(row))}</h4>
+            <p>${e([place, crops[lot.crop][lang]].filter(Boolean).join(' · '))}</p>
+            <p>${reportCaption(row)}</p>
+          </div>
+          <div class="market-rate"><strong>${e(kgRate(row))}</strong><span> ${e(L.perKg)}</span>
+            <p>${e(money(row.paisePerQuintal))} / ${e(L.units.q)}${gross !== null ? ` · ${e(L.gross)} ${e(money(gross))}` : ''}</p></div>
+          ${row.variety && row.grade ? action(L.openMarket, 'market', 'scale', 'button outline',
+            'data-market="' + e(row.id) + '" aria-label="' + e(L.openMarket + ' · ' + marketName(row) + ' · ' + group.variety + ' / ' + group.grade) + '"')
+            : `<p class="field-hint">${e(L.cannotCompare)}</p>`}
+        </div>
+        ${row.min != null || row.max != null ? `<details class="market-range"><summary>${e(L.range)}</summary><p>
+          ${e(row.min == null ? '—' : money(row.min))} – ${e(row.max == null ? '—' : money(row.max))} / ${e(L.units.q)}</p></details>` : ''}
+        </li>`;
+      }).join('')}</ul>
+    </section>`).join('')}
+  </section>`;
+}
+
+function reportCaption(row) {
+  if (dataset.kind === 'demo') return e(L.demoTitle);
+  let caption = `<time datetime="${e(row.date)}">${e(dateLabel(row.date))}</time>`;
+  if (dataset.kind === 'snapshot' || dataset.kind === 'cached' || daysOld(row.date) >= 3) caption += ' · ' + e(L.older);
+  else if (daysOld(row.date) === 0) caption += ' · ' + e(L.currentDay);
+  return caption;
 }
 
 function comparison(local, row, total) {
-  return `<div class="price-pair ${row ? '' : 'local-only'}">
-    <section class="price-box trader-price"><h2>${icon('trader')}${e(L.trader)}</h2><strong>${e(money(local.net))}</strong></section>
-    ${row ? `<section class="price-box mandi-price" aria-label="${e(L.net)}">
-      <h2>${icon('mandi')}${e(marketName(row))}</h2>
-      ${total.net === null ? `<p>${e(L.pendingAmount)}</p>` : `<strong>${e(money(total.net))}</strong>`}
-    </section>` : ''}
+  if (!row) return '';
+  const localAmount = local.net ?? local.gross;
+  const mandiAmount = total.net ?? total.gross;
+  const longAmount = [localAmount, mandiAmount].some(amount => amount != null && money(amount).length >= 11);
+  return `<div class="price-pair ${localAmount == null ? 'local-only' : ''} ${longAmount ? 'long-amounts' : ''}">
+    ${localAmount == null ? '' : `<section class="price-box trader-price"><h2>${icon('trader')}${e(L.trader)}</h2><strong>${e(money(localAmount))}</strong>
+      <p>${e(local.net == null ? L.gross : L.estimated)}</p></section>`}
+    <section class="price-box mandi-price"><h2>${icon('mandi')}${e(marketName(row))}</h2>
+      ${mandiAmount == null ? `<p>${e(L.addWeight)}</p>` : `<strong>${e(money(mandiAmount))}</strong>
+        <p>${e(total.net == null ? L.gross : L.estimated)}</p>`}</section>
   </div>
-  ${total?.difference != null ? `<p class="difference-banner ${total.difference < 0 ? 'difference-lower' : ''}">${total.difference ?
-    `<strong>${e(money(Math.abs(total.difference)))}</strong> ${e(total.difference > 0 ? L.more : L.less)}` : e(L.same)}</p>` : ''}`;
+  ${total.difference != null ? `<p class="difference-banner ${total.difference < 0 ? 'difference-lower' : ''}">${total.difference ?
+    `<strong>${e(money(Math.abs(total.difference)))}</strong> ${e(total.difference > 0 ? L.more : L.less)}` : e(L.same)}</p>` : ''}
+  ${local.net < 0 || total.net < 0 ? `<p class="field-hint">${e(L.belowZero)}</p>` : ''}`;
 }
 
-function priceDetails(row, total) {
+function priceDetails(row, total, local) {
   return `<div class="reported-rate">
-    <span>${e(dataset.kind === 'demo' ? L.exampleRate : L.reportedPrice)} <strong>${e(money(row.paisePerQuintal))} / ${e(L.units.q)}</strong></span>
-    ${dataset.kind === 'official' ? `<span>${e(sourceLabel())} · <time datetime="${e(row.date)}">${e(dateLabel(row.date))}</time></span>` : ''}
+    <span>${e(dataset.kind === 'demo' ? L.exampleRate : L.reportedModal)} <strong>${e(kgRate(row))} ${e(L.perKg)}</strong> · ${e(money(row.paisePerQuintal))} / ${e(L.units.q)}</span>
+    <span>${reportCaption(row)}</span>
   </div>
-  <details class="price-details">
-    <summary>${e(L.breakdown)}${icon('down')}</summary>
-    <dl><div><dt>${e(L.gross)}</dt><dd>${e(money(total.gross))}</dd></div>
-    ${total.net === null ? '' : `<div><dt>${e(L.costs)}</dt><dd>−${e(money(total.travelCost + total.sellingCost))}</dd></div>`}</dl>
-    ${dataset.kind === 'demo' ? '' : `<p class="field-hint">${e(L.resultCopy)}</p>`}
-  </details>`;
+  <details class="price-details"><summary>${e(L.breakdown)}${icon('down')}</summary>
+    <dl>
+      ${total.gross == null ? '' : `<div><dt>${e(L.gross)}</dt><dd>${e(money(total.gross))}</dd></div>`}
+      ${total.travelCost == null ? '' : `<div><dt>${e(L.transport)}</dt><dd>${e(money(total.travelCost))}</dd></div>`}
+      ${total.sellingCost == null ? '' : `<div><dt>${e(L.selling)}</dt><dd>${e(money(total.sellingCost))}</dd></div>`}
+      ${local.cost == null ? '' : `<div><dt>${e(L.localCosts)}</dt><dd>${e(money(local.cost))}</dd></div>`}
+      ${row.fetchedAt ? `<div><dt>${e(L.savedDate)}</dt><dd>${e(dateLabel(indiaDate(new Date(row.fetchedAt))))}</dd></div>` : ''}
+    </dl>
+  </details>
+  ${dataset.kind === 'demo' ? '' : `<p class="field-hint">${e(L.resultCopy)}</p>`}`;
+}
+
+function voiceWorkspace() {
+  if (!updateVoice) return action(L.speakChanges, 'voice-open', 'mic', 'text-btn');
+  const pending = voicePending;
+  return `<form id="voice-form" class="editor result-editor">
+    <div class="field"><label for="voice-entry">${e(L.speakChanges)}</label>
+      <p class="field-hint" id="change-guide">${e(L.voiceChangeHint)} ${e(L.flowHint)}</p>
+      <textarea id="voice-entry" rows="2" maxlength="1200" aria-describedby="change-guide">${e(voiceDraft)}</textarea></div>
+    <div class="primary-actions"><button type="submit" class="button outline">${e(L.voiceReview)}</button>
+      ${action(L.voiceCancel, 'voice-close')}</div>
+    ${voiceIssue ? errorText('voice-issue', voiceIssue) : ''}
+    ${pending ? `<div id="voice-preview" tabindex="-1"><ul>${voicePreview(pending).map(line => `<li>${e(line)}</li>`).join('')}</ul>
+      ${action(L.voiceApply, 'voice-apply', 'check', 'button solid')}</div>` : ''}
+  </form>`;
 }
 
 function results() {
   const list = groups();
-  const group = activeGroup();
-  const row = activeMarket(group);
-  const local = calculateLocal(lot);
+  const row = activeMarket();
+  const local = localEstimate();
   const total = estimate(row, local);
   const source = sourceLabel();
   return `${steps()}
-    <div class="section-head results-head"><h1 id="stage-heading" tabindex="-1">${e(L.results)}</h1>
-      <p>${e(crops[lot.crop][lang])} · ${e(regions[lot.region][lang])} · ${e(lot.quantity)} ${e(L.units[lot.quantityUnit])}</p></div>
+    <div class="section-head results-head"><h1 id="stage-heading" tabindex="-1">${e(row ? L.compareTitle : L.discoveryTitle)}</h1>
+      <p>${e([crops[lot.crop][lang], regions[lot.region][lang], local.grams === null ? '' : lot.quantity + ' ' + L.units[lot.quantityUnit], row ? availableClass(row.variety, L.noVariety) + ' / ' + availableClass(row.grade, L.noGrade) : ''].filter(Boolean).join(' · '))}</p></div>
+    ${source ? `<p class="source-note ${dataset.kind === 'official' ? '' : 'demo-note'}">${e(source)}</p>` : ''}
+    ${row ? comparison(local, row, total) : ''}
     ${!dataset ? `<p class="field-hint loading" role="status">${e(L.loading)}</p>` : ''}
-    ${source && !row ? `<p class="source-note ${dataset.kind === 'official' ? '' : 'demo-note'}">${e(source)}
-      ${dataset.kind === 'snapshot' ? `· <time datetime="${e(dataset.rows[0].date)}">${e(dateLabel(dataset.rows[0].date))}</time>` : ''}</p>` : ''}
-    ${row && dataset.kind !== 'official' ? `<p class="source-note demo-note">${e(source)}
-      ${dataset.kind === 'snapshot' ? `· <time datetime="${e(row.date)}">${e(dateLabel(row.date))}</time>` : ''}</p>` : ''}
-    ${list.length ? marketPickers(list, group) : ''}
-    ${comparison(local, row, total)}
     ${dataset?.kind === 'unavailable' ? `<div class="empty-state">${icon('sheet')}<div><h2>${e(L.noDataTitle)}</h2>
       <p>${e(dataset.reason === 'feed-unavailable' ? L.feedFailed : L.noData)}</p></div></div>` : ''}
+    ${!row && list.length ? discovery(list, local) : ''}
     <div class="result-actions">
+      ${row && local.grams === null ? action(L.addWeight, 'weight', 'scale', 'button solid') : ''}
+      ${row && local.grams !== null ? action(total.net === null ? L.addCosts : L.editCosts, 'costs', 'truck',
+        total.net === null ? 'button solid' : 'button outline', 'id="cost-button" aria-expanded="' + costEditor + '" aria-controls="cost-section"') : ''}
+      ${row && local.grams !== null ? action(lot.offer ? L.reviseTitle : L.addOffer, 'offer', 'edit', 'button outline',
+        'id="offer-button" aria-expanded="' + offerEditor + '" aria-controls="offer-section"') : ''}
+      ${row && local.gross !== null && local.net === null ? action(L.addLocalCosts, 'local-costs', 'edit', 'button outline') : ''}
       ${dataset ? action(speaking ? L.listening : L.listen, 'listen', speaking ? 'stop' : 'sound', 'button outline', 'id="listen-button"') : ''}
-      ${row ? action(total.net === null ? L.addCosts : L.editCosts, 'costs', 'truck', total.net === null ? 'button solid' : 'button outline',
-        'id="cost-button" aria-expanded="' + costEditor + '" aria-controls="cost-section"') : ''}
-      ${action(L.reviseTitle, 'offer', 'edit', 'button outline', 'id="offer-button" aria-expanded="' + offerEditor + '" aria-controls="offer-section"')}
     </div>
     <p id="voice-message" class="field-hint" aria-live="polite" ${voiceMessage ? '' : 'hidden'}>${e(voiceMessage)}</p>
     <div id="cost-section" ${row && costEditor ? '' : 'hidden'}>${row && costEditor ? costForm(row) : ''}</div>
     <div id="offer-section" ${offerEditor ? '' : 'hidden'}>${offerEditor ? offerForm() : ''}</div>
-    ${row ? priceDetails(row, total) : ''}
+    ${row ? priceDetails(row, total, local) : ''}
+    ${voiceWorkspace()}
     <div class="other-actions">
+      ${row ? action(L.backToMarkets, 'markets', 'mandi') : ''}
       ${action(L.edit, 'edit', 'edit')}${action(L.newSale, 'new')}
       ${dataset?.archiveAvailable ? action(L.archiveExample, 'archive', 'sheet') : ''}
-      ${dataset?.kind === 'unavailable' ? action(L.switchDemo, 'demo') : ''}
-      ${dataset?.reason === 'feed-unavailable' ? action(L.retry, 'retry') : ''}
+      ${dataset?.kind === 'unavailable' && priceSource !== 'demo' ? action(L.switchDemo, 'demo') : ''}
+      ${dataset?.reason === 'feed-unavailable' || dataset?.kind === 'cached' ? action(L.retry, 'retry') : ''}
       ${dataset && (dataset.kind === 'demo' || dataset.kind === 'snapshot') ? action(L.switchGovernment, 'government', 'sheet') : ''}
     </div>`;
 }
@@ -365,6 +442,7 @@ function focusEditor() {
 }
 
 function startConfirmation(field = '') {
+  closeVoice();
   detail = field;
   errors = {};
   step = 1;
@@ -376,15 +454,32 @@ function startExample() {
   transcript = sample[lang];
   parsed = parseTranscript(transcript);
   lot = { ...parsed };
+  extracted = new Set(saleFields.filter(field => Boolean(lot[field])));
+  confirmed.clear();
+  ambiguous = {};
+  localCostGrams = null;
+  localCostValue = '';
   composerOpen = true;
   priceSource = 'demo';
   startConfirmation();
 }
 
 function reviewTranscript() {
-  const next = parseTranscript(transcript);
-  lot = applyTranscript(lot, parsed, next);
-  parsed = next;
+  const next = interpretTranscript(transcript);
+  const updated = applyTranscript(lot, parsed, next.lot);
+  ambiguous = next.issues;
+  for (const field of saleFields) {
+    if (ambiguous[field] && confirmed.has(field)) {
+      updated[field] = lot[field];
+      if (field === 'quantity' || field === 'offer') updated[field + 'Unit'] = lot[field + 'Unit'];
+    }
+    if (updated[field] && (updated[field] !== lot[field] || updated[field + 'Unit'] !== lot[field + 'Unit'])) {
+      extracted.add(field);
+      confirmed.delete(field);
+    }
+  }
+  lot = updated;
+  parsed = next.lot;
   startConfirmation();
 }
 
@@ -398,6 +493,12 @@ function fresh() {
   lot = { ...parsed };
   detail = '';
   errors = {};
+  extracted.clear();
+  confirmed.clear();
+  ambiguous = {};
+  localCostGrams = null;
+  localCostValue = '';
+  closeVoice();
   priceSource = 'government';
   dataset = null;
   selectedGroup = '';
@@ -414,9 +515,18 @@ function fresh() {
   drawStage(true);
 }
 
+function saveLocalExpense() {
+  localCostValue = lot.localCosts;
+  localCostGrams = lotGrams(lot);
+}
+
 function finishDetail() {
   const field = detail;
   delete errors[field];
+  delete ambiguous[field];
+  extracted.delete(field);
+  confirmed.add(field);
+  if (field === 'localCosts') saveLocalExpense();
   detail = '';
   drawStage();
   by('tile-' + field).focus({ preventScroll: true });
@@ -425,33 +535,34 @@ function finishDetail() {
 function checkSale(submitter) {
   const invalid = validateLot(lot);
   if (submitter?.value === 'detail') {
-    if (!invalid[detail]) return finishDetail();
+    if (!invalid[detail] || !lot[detail]) return finishDetail();
     errors[detail] = true;
     drawStage();
     return focusEditor();
   }
-  const first = [...saleFields, 'localCosts'].find(field => invalid[field]);
+  const first = saleFields.find(field => ['crop', 'region'].includes(field) ?
+    invalid[field] || ambiguous[field] : Boolean(lot[field]) && invalid[field]);
   if (first) {
     errors = { [first]: true };
     detail = first;
     drawStage();
     return focusEditor();
   }
+  if (detail === 'localCosts' && !invalid.localCosts) saveLocalExpense();
+  saleFields.filter(field => lot[field] && !ambiguous[field]).forEach(field => confirmed.add(field));
+  extracted.clear();
   errors = {};
   detail = '';
+  closeVoice();
   if (priceSource === 'archive' && !lastScope.startsWith(lot.crop + '/' + lot.region + '/')) priceSource = 'government';
   step = 2;
   loadPrices(true);
 }
 
-function chooseInitialMarket(group) {
-  return group && (dataset.kind === 'demo' || group.rows.length === 1) ? group.rows[0].id : '';
-}
-
 async function loadPrices(focus = false) {
   const version = ++fetchVersion;
   const { crop, region } = lot;
-  const scope = [crop, region, calculateLocal(lot).grams, priceSource].join('/');
+  const scope = [crop, region, priceSource].join('/');
   const sameScope = scope === lastScope;
   const previousGroup = sameScope ? selectedGroup : '';
   const previousMarket = sameScope ? selectedMarket : '';
@@ -478,8 +589,8 @@ async function loadPrices(focus = false) {
     const response = await fetch('/api/prices?' + query);
     if (!response.ok) throw new Error('Price API unavailable');
     responseData = await response.json();
-    const allowedKind = { demo: 'demo', government: 'official', archive: 'snapshot' }[priceSource];
-    if (![allowedKind, 'unavailable'].includes(responseData.kind) || !Array.isArray(responseData.rows)) throw new Error('Invalid price response');
+    const allowed = { demo: ['demo'], government: ['official', 'cached'], archive: ['snapshot'] }[priceSource];
+    if (![...allowed, 'unavailable'].includes(responseData.kind) || !Array.isArray(responseData.rows)) throw new Error('Invalid price response');
   } catch {
     responseData = { kind: 'unavailable', reason: 'feed-unavailable', rows: [] };
   }
@@ -487,10 +598,8 @@ async function loadPrices(focus = false) {
   dataset = responseData;
 
   const list = groups();
-  selectedGroup = list.some(group => group.key === previousGroup) ? previousGroup :
-    dataset.kind === 'demo' ? list[0]?.key || '' : '';
-  const group = activeGroup();
-  selectedMarket = group?.rows.some(row => row.id === previousMarket) ? previousMarket : chooseInitialMarket(group);
+  selectedGroup = list.some(group => group.key === previousGroup) ? previousGroup : '';
+  selectedMarket = activeGroup()?.rows.some(row => row.id === previousMarket) ? previousMarket : '';
   const activeId = document.activeElement.id;
   drawStage();
   if (activeId) by(activeId)?.focus({ preventScroll: true });
@@ -516,18 +625,39 @@ function stopVoice() {
 
 function speechLines() {
   if (dataset.kind === 'unavailable') return [L.noDataTitle, dataset.reason === 'feed-unavailable' ? L.feedFailed : L.noData];
-  const local = calculateLocal(lot);
-  const group = activeGroup();
-  const row = activeMarket(group);
+  const local = localEstimate();
+  const row = activeMarket();
   const total = estimate(row, local);
   const speakMoney = amount => format.format(amount / 100) + ' ' + L.ttsRupees;
-  const lines = [dataset.kind === 'demo' ? L.ttsDemo : sourceLabel(), L.ttsIntro + ' ' + speakMoney(local.net)];
-  if (!group) return [...lines, L.skipGroup];
-  if (!row) return [...lines, L.chooseMandi];
+  const lines = [dataset.kind === 'demo' ? L.ttsDemo : sourceLabel()];
+  if (!row) {
+    for (const group of groups()) {
+      for (const market of group.rows) {
+        lines.push([marketName(market), availableClass(market.variety, L.noVariety), availableClass(market.grade, L.noGrade),
+          kgRate(market), L.perKg, dataset.kind === 'demo' ? '' : dateLabel(market.date)].filter(Boolean).join(', '));
+      }
+    }
+    return lines;
+  }
   if (dataset.kind !== 'demo') lines.push(dateLabel(row.date));
-  if (total.net === null) return [...lines, marketName(row), L.ttsMissing];
-  lines.push(marketName(row) + ', ' + L.ttsMarket + ' ' + speakMoney(total.net));
-  lines.push(total.difference ? speakMoney(Math.abs(total.difference)) + ' ' + (total.difference > 0 ? L.more : L.less) : L.same);
+  lines.push([marketName(row), availableClass(row.variety, L.noVariety), availableClass(row.grade, L.noGrade),
+    L.reportedModal, kgRate(row), L.perKg].join(', '));
+  if (local.grams === null) return [...lines, L.addWeight];
+  lines.push(format.format(local.grams / 1000) + ' ' + L.units.kg);
+  if (local.gross != null) {
+    lines.push(L.trader + ', ' + lot.offer + ' ' + L.ttsRupees + ' / ' + L.units[lot.offerUnit]);
+    lines.push(local.net == null ? L.gross + ' ' + speakMoney(local.gross) : L.ttsIntro + ' ' + speakMoney(local.net));
+    if (local.cost != null) lines.push(L.localCosts + ' ' + speakMoney(local.cost));
+    else lines.push(L.addLocalCosts);
+  }
+  if (total.net === null) lines.push(L.gross + ' ' + speakMoney(total.gross), L.ttsMissing);
+  else {
+    lines.push(L.transport + ' ' + speakMoney(total.travelCost), L.selling + ' ' + speakMoney(total.sellingCost));
+    lines.push(L.ttsMarket + ' ' + speakMoney(total.net));
+  }
+  if (total.difference != null) lines.push(total.difference ?
+    speakMoney(Math.abs(total.difference)) + ' ' + (total.difference > 0 ? L.more : L.less) : L.same);
+  if (local.net < 0 || total.net < 0) lines.push(L.belowZero);
   if (dataset.kind !== 'demo') lines.push(L.resultCopy);
   return lines;
 }
@@ -572,7 +702,7 @@ function saveCosts() {
   }
   stopVoice();
   voiceMessage = '';
-  costs.set(row.id, values);
+  costs.set(row.id, { ...values, grams: lotGrams(lot) });
   costDrafts.delete(row.id);
   costEditor = false;
   drawStage();
@@ -598,12 +728,107 @@ function saveOffer() {
   announce(L.offerUpdated);
 }
 
+function closeVoice() {
+  updateVoice = false;
+  voiceDraft = '';
+  voicePending = null;
+  voiceIssue = '';
+}
+
+function voicePreview(pending) {
+  const values = pending.values;
+  const labels = [];
+  if (pending.market) {
+    const row = dataset?.rows.find(item => item.id === pending.market);
+    if (row) labels.push(L.mandi + ' · ' + marketName(row));
+  }
+  if (values.crop) labels.push(L.crop + ' · ' + crops[values.crop][lang]);
+  if (values.region) labels.push(L.region + ' · ' + regions[values.region][lang]);
+  if (values.quantity) labels.push(L.quantity + ' · ' + values.quantity + ' ' + L.units[values.quantityUnit]);
+  if (values.offer) labels.push(L.offer + ' · ₹' + values.offer + ' / ' + L.units[values.offerUnit]);
+  if (values.localCosts != null) labels.push(L.localCosts + ' · ₹' + values.localCosts);
+  for (const [field, value] of Object.entries(pending.costs)) labels.push(L[field] + ' · ₹' + value);
+  return labels;
+}
+
+function reviewVoice() {
+  voiceDraft = by('voice-entry').value;
+  voicePending = null;
+  voiceIssue = '';
+  const sameArea = lastScope === [lot.crop, lot.region, priceSource].join('/');
+  const rows = sameArea ? groups().flatMap(group => group.rows).filter(row => row.variety && row.grade) : [];
+  let pending = interpretUpdate(voiceDraft, rows, lot);
+  if (sameArea && pending.issues.includes('market') && activeGroup()) {
+    const sameClass = interpretUpdate(voiceDraft, activeGroup().rows, lot);
+    if (sameClass.market && !sameClass.issues.includes('market')) pending = sameClass;
+  }
+  const costChange = Object.keys(pending.costs).length > 0;
+  if (!costChange && !pending.selectMarket) pending.market = '';
+  if (costChange && !pending.market) pending.market = step === 2 ? selectedMarket : '';
+  const contextChange = Object.entries(pending.values).some(([key, value]) =>
+    (key === 'crop' || key === 'region') && lot[key] !== value);
+  if (pending.issues.includes('market') || (costChange && !pending.market)) voiceIssue = L.voiceChooseMarket;
+  else if (pending.issues.length) voiceIssue = L.voiceAmbiguous + ' · ' + pending.issues.map(field => L[field]).join(', ');
+  else if (contextChange && (pending.market && pending.selectMarket || costChange)) voiceIssue = L.voiceDifferentArea;
+  else if (!voicePreview(pending).length) voiceIssue = L.voiceUnknown;
+  else voicePending = pending;
+  drawStage();
+  by(voicePending ? 'voice-preview' : 'voice-entry').focus();
+}
+
+function openMarket(id) {
+  const match = groups().find(group => group.variety && group.grade && group.rows.some(row => row.id === id));
+  if (!match) return;
+  selectedGroup = match.key;
+  selectedMarket = id;
+  costEditor = false;
+  offerEditor = false;
+  costError = false;
+  offerError = false;
+  offerDraft = null;
+}
+
+function applyVoice() {
+  if (!voicePending) return;
+  const { values, market, costs: updates, selectMarket } = voicePending;
+  const scopeChanged = (values.crop && values.crop !== lot.crop) || (values.region && values.region !== lot.region);
+  stopVoice();
+  voiceMessage = '';
+  lot = { ...lot, ...values };
+  for (const field of Object.keys(values)) {
+    delete ambiguous[field];
+    extracted.delete(field);
+    confirmed.add(field);
+  }
+  const grams = lotGrams(lot);
+  if (values.localCosts != null) saveLocalExpense();
+  if (Object.keys(updates).length && market) {
+    const previous = costs.get(market);
+    const applicable = previous?.grams === grams ? previous : {};
+    costs.set(market, { transport: applicable.transport || '', selling: applicable.selling || '', ...updates, grams });
+    costDrafts.delete(market);
+  }
+  closeVoice();
+  if (step === 2 && scopeChanged) {
+    if (priceSource === 'archive') priceSource = 'government';
+    return loadPrices(true);
+  }
+  if (market && (selectMarket || !selectedMarket)) openMarket(market);
+  drawStage();
+  document.querySelector('[data-action="voice-open"]')?.focus({ preventScroll: true });
+  announce(L.voiceSaved);
+}
+
 document.addEventListener('input', event => {
   const target = event.target;
   if (target.id === 'transcript') {
     transcript = target.value;
     if (transcript !== sample.en && transcript !== sample.te) priceSource = 'government';
     by('review-button').disabled = !transcript.trim();
+  } else if (target.id === 'voice-entry') {
+    voiceDraft = target.value;
+    voicePending = null;
+    by('voice-preview')?.remove();
   } else if (target.form?.id === 'confirm-form') {
     const fields = { 'detail-quantity': 'quantity', 'detail-quantity-unit': 'quantityUnit', 'detail-offer': 'offer', 'detail-offer-unit': 'offerUnit', 'detail-localCosts': 'localCosts' };
     if (fields[target.id]) lot[fields[target.id]] = target.value;
@@ -615,28 +840,12 @@ document.addEventListener('input', event => {
   }
 });
 
-document.addEventListener('change', event => {
-  const { id, value } = event.target;
-  if (id !== 'variety-group' && id !== 'market-select') return;
-  stopVoice();
-  voiceMessage = '';
-  costEditor = false;
-  costError = false;
-  if (id === 'variety-group') {
-    selectedGroup = value;
-    selectedMarket = chooseInitialMarket(activeGroup());
-  } else {
-    selectedMarket = value;
-  }
-  drawStage();
-  by(id).focus({ preventScroll: true });
-});
-
 document.addEventListener('submit', event => {
   event.preventDefault();
   if (event.target.id === 'confirm-form') checkSale(event.submitter);
   else if (event.target.id === 'cost-form') saveCosts();
   else if (event.target.id === 'offer-form') saveOffer();
+  else if (event.target.id === 'voice-form') reviewVoice();
 });
 
 document.addEventListener('click', event => {
@@ -665,6 +874,7 @@ document.addEventListener('click', event => {
       lot[detail] = link.dataset.value;
       return finishDetail();
     case 'back':
+      closeVoice();
       step = 0;
       return drawStage(true);
     case 'new': return fresh();
@@ -672,6 +882,27 @@ document.addEventListener('click', event => {
       priceSource = link.dataset.action;
       return loadPrices(true);
     case 'retry': return loadPrices(true);
+    case 'market':
+      stopVoice();
+      voiceMessage = '';
+      closeVoice();
+      openMarket(link.dataset.market);
+      return drawStage(true);
+    case 'markets':
+      stopVoice();
+      voiceMessage = '';
+      closeVoice();
+      selectedMarket = '';
+      costEditor = false;
+      offerEditor = false;
+      return drawStage(true);
+    case 'weight': stopVoice(); return startConfirmation('quantity');
+    case 'local-costs': stopVoice(); return startConfirmation('localCosts');
+    case 'voice-open':
+      updateVoice = true; drawStage(); return by('voice-entry').focus();
+    case 'voice-close':
+      closeVoice(); drawStage(); return document.querySelector('[data-action="voice-open"]')?.focus();
+    case 'voice-apply': return applyVoice();
     case 'listen': return readResults();
     case 'costs':
       costEditor = !costEditor;

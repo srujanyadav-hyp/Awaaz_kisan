@@ -18,7 +18,7 @@ test('normalizes official field names, dates, prices, district aliases and missi
 });
 
 test('drops bad or conflicting prices, ambiguous grades and districts outside the confirmed area', () => {
-  const wrong = [{ ...row, district: 'Hyderabad' }, { ...row, grade: 'Other' }, { ...row, variety: '' },
+  const wrong = [{ ...row, district: 'Hyderabad' }, { ...row, modal_price: '' }, { ...row, modal_price: '-1' },
     { ...row, arrival_date: '31/02/2025' }, { ...row, modal_price: '5000' }, { ...row, state: 'Maharashtra' },
     { ...row, arrival_date: '2050-02-01' }];
   assert.deepEqual(officialRows(wrong, 'warangal', 'tomato'), []);
@@ -121,4 +121,35 @@ test('HTTP entry points serve the no-secret app, status, validation and labeled 
   const demo = await (await fetch(base + '/api/prices?region=hyderabad&crop=onion&source=demo')).json();
   assert.equal(demo.kind, 'demo');
   assert.equal(demo.rows.length, 3);
+});
+
+test('normalization retains provenance and keeps unknown grades for price reference only', () => {
+  const reports = officialRows([{ ...row, grade: '' }, { ...row, variety: '' }], 'warangal', 'tomato',
+    { now: new Date('2025-01-15T10:00:00Z'), fetchedAt: '2025-01-15T10:00:00Z' });
+  assert.equal(reports.length, 2);
+  assert.ok(reports.every(record => !record.comparable && record.priceUnit === 'INR/quintal'));
+  assert.deepEqual([reports[0].grade, reports[1].variety, reports[0].min, reports[0].max], [null, null, 170000, 250000]);
+  assert.equal(reports[0].fetchedAt, '2025-01-15T10:00:00Z');
+  assert.match(reports[0].source, /data.gov.in/);
+});
+
+test('timeout uses only explicitly identified saved government records within the limit', async () => {
+  let time = Date.parse('2025-01-15T10:00:00Z');
+  let offline = false;
+  const provider = createPriceProvider({ key: 'fixture', ttl: 50, maxCacheAge: 1000, clock: () => time,
+    request: async (_url, { signal }) => {
+      assert.ok(signal);
+      if (offline) throw new DOMException('Request timed out', 'TimeoutError');
+      return Response.json({ total: 1, records: [row] });
+    } });
+  const official = await provider('warangal', 'tomato');
+  assert.equal(official.kind, 'official');
+  assert.equal(official.rows[0].date, '2025-01-15');
+  offline = true;
+  time += 51;
+  const saved = await provider('warangal', 'tomato');
+  assert.equal(saved.kind, 'cached');
+  assert.equal(saved.rows[0].fetchedAt, official.rows[0].fetchedAt);
+  time += 1000;
+  assert.equal((await provider('warangal', 'tomato')).kind, 'unavailable');
 });

@@ -251,3 +251,30 @@ dialog p { margin-top: 12px; color: var(--quiet); }
   .price-box h2 svg { width: 17px; height: 17px; }
   .site-footer { padding-bottom: 8px; }
 }
+
+.tile-text small { font-size: .74rem; color: var(--quiet); line-height: 1.25; }
+.market-discovery { margin-top: 16px; }
+.market-group { margin-top: 18px; }
+.market-group h3 { overflow-wrap: anywhere; }
+.market-rows { list-style: none; padding: 0; margin-top: 7px; border-top: 1px solid var(--line); }
+.market-rows li { border-bottom: 1px solid var(--line); padding: 11px 0 7px; }
+.market-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; align-items: start; gap: 10px; }
+.market-row h4 { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--green); font-size: 1rem; overflow-wrap: anywhere; }
+.market-row p { font-size: .84rem; color: var(--quiet); overflow-wrap: anywhere; }
+.market-row > .field-hint { max-width: 175px; }
+.market-rate { color: var(--green-deep); overflow-wrap: anywhere; }
+.market-rate strong { font-size: 1.53rem; font-weight: 800; letter-spacing: -.03em; }
+.market-rate span { font-size: .84rem; }
+.market-range summary { min-height: 44px; display: list-item; align-content: center; color: var(--green); font-size: .83rem; }
+.market-range p { font-size: .86rem; padding-bottom: 6px; }
+#voice-form textarea { width: 100%; margin-top: 7px; padding: 9px; border: 1px solid var(--control); border-radius: 7px; background: white; color: var(--ink); }
+#voice-preview ul { margin: 8px 0; padding-left: 23px; }
+@media (max-width: 680px) {
+  .steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; align-items: start; }
+  .steps li { flex-direction: column; align-items: center; text-align: center; gap: 3px; font-size: .74rem; overflow-wrap: anywhere; }
+  .steps li:not(:last-child)::after { display: none; }
+  .market-row { grid-template-columns: minmax(0, 1fr) minmax(0, .85fr); column-gap: 8px; }
+  .market-row .button, .market-row > .field-hint { grid-column: 1 / -1; justify-self: start; }
+  .market-row h4 svg { width: 17px; }
+  .price-pair.long-amounts { grid-template-columns: minmax(0, 1fr); }
+}
