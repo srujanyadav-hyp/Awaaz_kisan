@@ -1,0 +1,138 @@
+export const nearbyStates = ['Andhra Pradesh', 'Telangana', 'Karnataka', 'Tamil Nadu', 'Maharashtra', 'Odisha', 'Chhattisgarh'];
+
+const placeAliases = new Map([
+  ['madanapalle', 'madanapalli'], ['మదనపల్లె', 'madanapalli'], ['మదనపల్లి', 'madanapalli'],
+  ['hyderabad', 'hyderabadfv'], ['హైదరాబాద్', 'hyderabadfv'], ['హైదరాబాదు', 'hyderabadfv'],
+  ['వరంగల్', 'warangal'], ['పుంగనూరు', 'punganur'], ['కలికిరి', 'kalikiri'],
+  ['వాయల్పాడు', 'vayalapadu'], ['పలమనేరు', 'palamaner'], ['చేవెళ్ల', 'chevella'],
+  ['జనగామ', 'jangaon'], ['మహబూబాబాద్', 'mahabubabad'], ['తిరుపతి', 'tirupathi'],
+]);
+const marketAliases = new Map([
+  ['andhrapradesh/madanapalle', 'madanapalli'],
+  ['telangana/mehndipatnamrythubazar', 'rythubazarmehdipatnam'],
+]);
+const townOrigins = new Map([
+  ['hyderabadfv', { label: 'Hyderabad', latitude: 17.385044, longitude: 78.486671, state: 'Telangana', district: 'Hyderabad' }],
+  ['warangal', { label: 'Warangal', latitude: 17.968901, longitude: 79.594054, state: 'Telangana', district: 'Warangal' }],
+]);
+const districtAliases = new Map([['chittor', 'chittoor'], ['ananthapur', 'anantapur']]);
+const localNames = new Map([
+  ['madanapalli', 'మదనపల్లె'], ['hyderabadfv', 'హైదరాబాద్'], ['warangal', 'వరంగల్'],
+  ['punganur', 'పుంగనూరు'], ['kalikiri', 'కలికిరి'], ['vayalapadu', 'వాయల్పాడు'],
+  ['palamaner', 'పలమనేరు'], ['chevella', 'చేవెళ్ల'], ['jangaon', 'జనగామ'],
+  ['mulakalacheruvu', 'ములకలచెరువు'], ['kuppam', 'కుప్పం'],
+  ['saroornagarrbz', 'సరూర్‌నగర్'], ['vanasthalipuramrbz', 'వనస్థలిపురం'],
+  ['rythubazarmehdipatnam', 'మెహదీపట్నం'],
+]);
+const key = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+const radians = degrees => degrees * Math.PI / 180;
+
+export function distanceKm(a, b) {
+  const latA = radians(a.latitude);
+  const latB = radians(b.latitude);
+  const halfLat = Math.sin((latB - latA) / 2);
+  const halfLon = Math.sin(radians(b.longitude - a.longitude) / 2);
+  const chord = halfLat ** 2 + Math.cos(latA) * Math.cos(latB) * halfLon ** 2;
+  return 12742 * Math.asin(Math.sqrt(Math.min(chord, 1)));
+}
+
+export function makeLocationIndex(records) {
+  const points = records.map(([state, district, name, latitude, longitude]) =>
+    ({ state, district, name, latitude, longitude }));
+  const byName = new Map();
+  const byStateAndName = new Map();
+  for (const point of points) {
+    const name = key(point.name);
+    const stateAndName = key(point.state) + '/' + name;
+    for (const [map, id] of [[byName, name], [byStateAndName, stateAndName]]) {
+      if (!map.has(id)) map.set(id, []);
+      map.get(id).push(point);
+    }
+  }
+
+  function resolvePlace(text) {
+    const raw = text.trim().replace(/[.!?,]+$/u, '').replace(
+      /^(?:(?:my (?:town|village) is|i (?:live|am|stay) (?:near|in|at)|i['’]m (?:near|in|at|from)|i am from|near|in|at|from)\s+)/iu, '').replace(/\s+(?:దగ్గర(?: ఉన్నాను)?|లో ఉన్నాను)$/u, '');
+    const parts = raw.split(/[,/]+/u).map(part => part.trim()).filter(Boolean);
+    const name = placeAliases.get(key(parts[0])) || key(parts[0]);
+    const town = townOrigins.get(name);
+    const candidates = (town ? [town] : byName.get(name) || []).filter(point => !parts[1] ||
+      [point.district, point.state].some(value => key(value) === key(parts[1])));
+    if (candidates.length !== 1) return null;
+    const point = candidates[0];
+    return { ...point, label: name === 'hyderabadfv' ? 'Hyderabad' : name === 'madanapalli' ? 'Madanapalle' : point.label || point.name,
+      labelTe: localNames.get(name), approximate: true };
+  }
+
+  function matchMarket(row) {
+    const market = String(row.market).replace(/\s+apmc$/iu, '');
+    const stateAndName = key(row.state) + '/' + key(market);
+    const alias = marketAliases.get(stateAndName);
+    const candidates = byStateAndName.get(alias ? key(row.state) + '/' + alias : stateAndName) || [];
+    const district = value => districtAliases.get(key(value)) || key(value);
+    const exact = candidates.filter(point => district(point.district) === district(row.district));
+    if (exact.length === 1) return exact[0];
+    return candidates.length === 1 ? candidates[0] : null;
+  }
+
+  return {
+    resolvePlace,
+    statesNear(origin, radius = 100) {
+      return [...new Set(points.filter(point => distanceKm(origin, point) <= radius).map(point => point.state))];
+    },
+    nearbyRows(rows, origin, radius) {
+      return rows.flatMap(row => {
+        const point = matchMarket(row);
+        const distance = point && distanceKm(origin, point);
+        if (distance === null || distance > radius) return [];
+        const place = key(point.name);
+        return [{ ...row, distanceKm: distance, marketTe: row.marketTe || localNames.get(place),
+          marketAlias: place === 'madanapalli' ? 'Madanapalle' : point.name }];
+      }).sort((a, b) => b.paisePerQuintal - a.paisePerQuintal || b.date.localeCompare(a.date) || a.distanceKm - b.distanceKm);
+    },
+  };
+}
+
+export async function fetchLocationIndex(request = fetch) {
+  const response = await request('/market-locations.json');
+  if (!response.ok) throw Error('Market locations unavailable');
+  return makeLocationIndex(await response.json());
+}
+
+export function requestDeviceLocation(geolocation = globalThis.navigator?.geolocation) {
+  if (!geolocation) return Promise.resolve(null);
+  return new Promise(resolve => {
+    const timeout = setTimeout(() => resolve(null), 8500);
+    const finish = point => { clearTimeout(timeout); resolve(point); };
+    try {
+      geolocation.getCurrentPosition(({ coords }) => {
+        const { latitude, longitude, accuracy } = coords;
+        const valid = Number.isFinite(latitude) && Math.abs(latitude) <= 90 &&
+          Number.isFinite(longitude) && Math.abs(longitude) <= 180 &&
+          Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= 10000;
+        finish(valid ? { latitude, longitude, approximate: accuracy > 1000 } : null);
+      }, () => finish(null), { timeout: 6500, maximumAge: 300000, enableHighAccuracy: false });
+    } catch { finish(null); }
+  });
+}
+
+export async function fetchNearbyPrices(crop, origin, index, signal, request = fetch) {
+  const states = index.statesNear(origin);
+  if (!states.length) return { kind: 'unavailable', reason: 'outside-coverage', rows: [] };
+  const responses = await Promise.all(states.map(async state => {
+    try {
+      const query = new URLSearchParams({ crop, state, source: 'government' });
+      const response = await request('/api/prices?' + query, { signal });
+      if (!response.ok) return { kind: 'unavailable', reason: 'feed-unavailable', rows: [] };
+      const data = await response.json();
+      if (['official', 'cached', 'unavailable'].includes(data.kind) && Array.isArray(data.rows)) return data;
+    } catch { /* Other covered states may still have reports. */ }
+    return { kind: 'unavailable', reason: 'feed-unavailable', rows: [] };
+  }));
+  const available = responses.filter(response => ['official', 'cached'].includes(response.kind));
+  const failed = responses.filter(response => ['feed-unavailable', 'not-configured'].includes(response.reason));
+  const rows = index.nearbyRows(available.flatMap(response =>
+    response.rows.map(row => ({ ...row, cached: response.kind === 'cached' }))), origin, 100);
+  if (!rows.length) return { kind: 'unavailable', reason: failed.length === states.length ? failed[0].reason : 'no-records', rows: [], partial: failed.length > 0 };
+  return { kind: available.every(response => response.kind === 'cached') ? 'cached' : 'official', rows, partial: failed.length > 0 };
+}

@@ -22,8 +22,8 @@ export function reportDate(value) {
 }
 
 export function officialRows(records, region, crop, provenance = {}) {
-  const area = regions[region];
-  const districts = new Set(area.districts.map(canonical));
+  const area = typeof region === 'string' ? regions[region] : region;
+  const districts = area.districts && new Set(area.districts.map(canonical));
   const unique = new Map();
   const conflicts = new Set();
   const today = indiaDate(provenance.now);
@@ -32,7 +32,7 @@ export function officialRows(records, region, crop, provenance = {}) {
     if (!source || typeof source !== 'object') continue;
     const row = Object.fromEntries(Object.entries(source).map(([key, value]) =>
       [canonical(key), normalizeDigits(value ?? '')]));
-    if (!districts.has(canonical(row.district)) || canonical(row.state) !== canonical(area.state) ||
+    if ((districts && !districts.has(canonical(row.district))) || canonical(row.state) !== canonical(area.state) ||
         canonical(row.commodity) !== canonical(crops[crop].api)) continue;
     const date = reportDate(row.arrivaldate);
     const paisePerQuintal = fixed(row.modalprice ?? '', 2, 100000000);
@@ -96,7 +96,7 @@ export function createPriceProvider({ key, request = fetch, ttl = 5 * 60 * 1000,
       return { kind: 'snapshot', rows: archiveRows, source: snapshot.source };
     }
     if (!apiKey) return unavailable('not-configured');
-    const area = regions[region];
+    const area = typeof region === 'string' ? regions[region] : region;
     const cacheKey = area.state + '/' + crop;
     let entry = cache.get(cacheKey);
     if (!entry || entry.expires <= clock()) {

@@ -1,0 +1,92 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createConversation } from '../public/conversation.mjs';
+import { distanceKm, fetchNearbyPrices, makeLocationIndex, requestDeviceLocation } from '../public/nearby.mjs';
+
+const index = makeLocationIndex([
+  ['Telangana', 'Warangal', 'Near', 17.9, 79.6],
+  ['Telangana', 'Warangal', 'Outer', 17.9, 80.3],
+  ['Andhra Pradesh', 'Chittoor', 'Border', 17.5, 79.6],
+  ['Telangana', 'Warangal', 'Far', 17.9, 81],
+  ['Telangana', 'Warangal', 'Twin', 17.9, 79.62],
+  ['Andhra Pradesh', 'Chittoor', 'Twin', 17.9, 79.63],
+]);
+const origin = index.resolvePlace('I live near Near');
+const row = (market, price, state = 'Telangana') => ({
+  id: market, market, date: '2026-01-01', paisePerQuintal: price, variety: 'Local', grade: 'FAQ',
+  state, district: state === 'Telangana' ? 'Warangal' : 'Chittor',
+});
+
+test('distance is in kilometres and an ambiguous town requires the district', () => {
+  assert.equal(distanceKm(origin, origin), 0);
+  assert.ok(Math.abs(distanceKm({ latitude: 0, longitude: 0 }, { latitude: 0, longitude: 1 }) - 111.2) < 0.1);
+  assert.equal(index.resolvePlace('Twin'), null);
+  assert.equal(index.resolvePlace('Twin, Chittoor')?.state, 'Andhra Pradesh');
+  assert.equal(index.resolvePlace('Neverland'), null);
+});
+
+test('ranking excludes out-of-range and unmapped mandis and keeps coordinates off the wire', async () => {
+  const states = [];
+  const data = await fetchNearbyPrices('tomato', origin, index, undefined, async path => {
+    const query = new URL(path, 'https://example.com').searchParams;
+    assert.deepEqual([...query.keys()], ['crop', 'state', 'source']);
+    assert.equal(query.get('source'), 'government');
+    const state = query.get('state');
+    states.push(state);
+    const rows = state === 'Telangana' ? [row('Near', 20000), row('Outer', 50000), row('Far', 70000), row('Unknown', 90000)] :
+      [row('Border', 30000, 'Andhra Pradesh')];
+    return Response.json({ rows, kind: 'official' });
+  });
+  assert.deepEqual(states.sort(), ['Andhra Pradesh', 'Telangana']);
+  assert.deepEqual(data.rows.map(item => item.market), ['Outer', 'Border', 'Near']);
+  assert.ok(data.rows.every(item => item.distanceKm <= 100));
+  const guide = createConversation(async () => data, { live: true, resolvePlace: index.resolvePlace });
+  await guide.answer('Near');
+  await guide.answer('tomato');
+  await guide.answer('yes');
+  assert.deepEqual(guide.state.options.map(item => item.market), ['Outer', 'Border', 'Near']);
+  await guide.answer('fifty kilometres');
+  assert.deepEqual(guide.state.options.map(item => item.market), ['Border', 'Near']);
+  await guide.answer('one hundred kilometres');
+  assert.deepEqual(guide.state.options.map(item => item.market), ['Outer', 'Border', 'Near']);
+});
+
+test('live lookup rejects a fictional or archive response and marks partially unavailable coverage', async () => {
+  const sample = await fetchNearbyPrices('tomato', origin, index, undefined, async () => Response.json({ kind: 'demo', rows: [row('Near', 50000)] }));
+  assert.deepEqual(sample.rows, []);
+  assert.equal(sample.kind, 'unavailable');
+  const partial = await fetchNearbyPrices('tomato', origin, index, undefined, async path => path.includes('Telangana') ?
+    Response.json({ kind: 'official', rows: [row('Near', 50000)] }) :
+    new Response('', { status: 503 }));
+  assert.equal(partial.partial, true);
+  assert.equal(partial.rows.length, 1);
+});
+
+test('location permission denial asks for a town and a valid position skips that question', async () => {
+  const denied = { getCurrentPosition(_success, error) { error({ code: 1 }); } };
+  const granted = { getCurrentPosition(success) { success({ coords: { ...origin, accuracy: 30 } }); } };
+  assert.equal(await requestDeviceLocation(denied), null);
+  const live = createConversation(async () => ({ kind: 'unavailable', rows: [] }), { live: true, resolvePlace: index.resolvePlace });
+  live.setOrigin(await requestDeviceLocation(denied));
+  assert.equal(live.state.stage, 'region');
+  live.setOrigin(await requestDeviceLocation(granted));
+  assert.equal(live.state.stage, 'crop');
+  assert.equal(live.state.origin.label, undefined);
+  await live.answer('tomato');
+  await live.answer('yes');
+  await live.answer('try example');
+  assert.equal(live.state.stage, 'unavailable');
+  assert.equal(live.state.source, 'government');
+});
+
+test('production location catalogue maps key prototype towns using published coordinates', () => {
+  const data = JSON.parse(readFileSync(new URL('../data/market-locations.json', import.meta.url)));
+  const published = makeLocationIndex(data);
+  for (const town of ['Madanapalle', 'Hyderabad', 'Warangal', 'Punganur', 'మదనపల్లె దగ్గర']) {
+    assert.ok(published.resolvePlace(town), town);
+  }
+  const madanapalle = published.resolvePlace('Madanapalle');
+  const punganur = published.resolvePlace('Punganur');
+  assert.ok(distanceKm(madanapalle, punganur) > 20 && distanceKm(madanapalle, punganur) < 30);
+});

@@ -48,25 +48,44 @@ function findMarket(raw, options) {
   const number = /^(?:(?:option|number|ఎంపిక)\s+)?(\d+)$/u.exec(text);
   const index = number ? Number(number[1]) : ordinal[text];
   if (Number.isInteger(index)) return options[index - 1] ? [options[index - 1]] : [];
-  return options.filter(row => [row.market, row.marketTe].some(name => {
+  return options.filter(row => [row.market, row.marketTe, row.marketAlias].some(name => {
     if (!name) return false;
-    const alias = plain(name);
+    const alias = plain(name).replace(/\s+apmc$/u, '');
     if (text === alias || (' ' + text + ' ').includes(' ' + alias + ' ')) return true;
     return /[\u0c00-\u0c7f]/u.test(alias) && text.split(' ').some(word => word.startsWith(alias));
   }));
 }
 
-export function createConversation(load = fetchPriceData) {
+export function createConversation(load = fetchPriceData, { live = false, resolvePlace = () => null } = {}) {
   let state;
   let pendingRequest;
   function reset() {
     pendingRequest?.abort();
     pendingRequest = null;
-    state = { stage: 'crop', lot: empty(), source: 'government', data: null, options: [], candidates: [],
+    state = { stage: live ? 'region' : 'crop', lot: empty(), source: live ? 'government' : 'demo',
+      origin: null, radius: 100, data: null, options: [], candidates: [],
       row: null, proposal: null, editing: '', offerSkipped: false, costMemory: new Map(), localCost: null,
       page: 0, issue: '', lastAnswer: '' };
   }
   reset();
+
+  function setOrigin(origin) {
+    if (state.stage !== 'region' || !origin) return;
+    state.origin = origin;
+    state.stage = state.lot.crop ? 'scope' : 'crop';
+  }
+
+  function setRadius(radius) {
+    if (!live || ![50, 100].includes(radius)) return;
+    state.radius = radius;
+    state.page = 0;
+    state.row = null;
+    state.candidates = [];
+    const ranked = discoveryGroups(state.data?.rows || []).flatMap(group => group.rows);
+    state.options = ranked.filter(row => row.distanceKm <= radius).sort((a, b) =>
+      b.paisePerQuintal - a.paisePerQuintal || b.date.localeCompare(a.date) || a.distanceKm - b.distanceKm);
+    state.stage = state.options.length ? 'markets' : 'unavailable';
+  }
 
   function advance() {
     const { lot, row, offerSkipped, localCost, costMemory } = state;
@@ -79,7 +98,7 @@ export function createConversation(load = fetchPriceData) {
       expenses.transport == null ? 'transport' : expenses.selling == null ? 'selling' : 'result';
   }
 
-  async function prices(source = 'government') {
+  async function prices(source = live ? 'government' : 'demo') {
     pendingRequest?.abort();
     const request = new AbortController();
     pendingRequest = request;
@@ -91,13 +110,20 @@ export function createConversation(load = fetchPriceData) {
     state.candidates = [];
     state.page = 0;
     let data;
-    try { data = await load(crop, region, source, request.signal); }
+    try { data = await load(crop, live ? state.origin : region, source, request.signal); }
     catch { data = { kind: 'unavailable', reason: 'feed-unavailable', rows: [] }; }
     if (request.signal.aborted) return;
     pendingRequest = null;
     state.data = data;
+    if (live) return setRadius(state.radius);
     state.options = discoveryGroups(data.rows).flatMap(group => group.rows);
     state.stage = state.options.length ? 'markets' : 'unavailable';
+  }
+
+  function startTour() {
+    reset();
+    state.lot = parseTranscript(sample.en);
+    return prices('demo');
   }
 
   function apply(changes) {
@@ -150,14 +176,40 @@ export function createConversation(load = fetchPriceData) {
     if (/^(?:english|switch to english|ఇంగ్లీష్|ఆంగ్లం)$/u.test(text)) return 'en';
     if (/^(?:telugu|switch to telugu|తెలుగు)$/u.test(text)) return 'te';
     if (/^(?:repeat(?: that)?|say it again|మళ్లీ చెప్పండి|మళ్ళీ చెప్పండి)$/u.test(text)) return 'repeat';
-    if (/^(?:start over|new sale|కొత్త అమ్మకం|మళ్లీ మొదలు)$/u.test(text)) return reset();
-    if (/^(?:try (?:the )?(?:fictional )?example|(?:fictional )?example|ఊహాత్మక ఉదాహరణ|ఉదాహరణ)$/u.test(text)) {
-      reset();
-      state.lot = parseTranscript(sample.en);
-      return prices('demo');
+    if (/^(?:start over|new sale|కొత్త అమ్మకం|మళ్లీ మొదలు)$/u.test(text)) return live ? reset() : startTour();
+    if (!live && /^(?:try (?:the )?(?:fictional )?example|(?:fictional )?example|ఊహాత్మక ఉదాహరణ|ఉదాహరణ)$/u.test(text)) return startTour();
+    if (live && /^(?:change (?:my )?(?:place|location|town)|ప్రాంతం మార్చండి)$/u.test(text)) {
+      state.origin = null;
+      state.data = null;
+      state.options = [];
+      state.row = null;
+      state.costMemory.clear();
+      state.editing = '';
+      state.stage = 'region';
+      return '';
+    }
+    if (live && state.data && ['markets', 'unavailable', 'result'].includes(state.stage)) {
+      const radius = /^(?:show |within (?:a )?|search )?(50|100)\s*(?:km|kilometers?|kilometres?|కిలోమీటర్లు?|కిలోమీటర్లలో|కి\.?\s*మీ\.?)?(?: radius)?$/u.exec(text);
+      if (radius) return setRadius(Number(radius[1]));
     }
     const { stage, lot, row, options } = state;
     const parsed = interpretTranscript(raw);
+    if (live && stage === 'region') {
+      const origin = resolvePlace(raw);
+      if (origin) setOrigin(origin);
+      else state.issue = 'region';
+      return '';
+    }
+    if (live && stage === 'crop' && !state.editing) {
+      if (!parsed.lot.crop || parsed.issues.crop) { state.issue = 'crop'; return ''; }
+      for (const field of ['crop', 'quantity', 'offer']) {
+        if (!parsed.lot[field] || parsed.issues[field]) continue;
+        state.lot[field] = parsed.lot[field];
+        if (field !== 'crop') state.lot[field + 'Unit'] = parsed.lot[field + 'Unit'];
+      }
+      state.stage = 'scope';
+      return '';
+    }
     if (!state.editing && (stage === 'crop' || stage === 'region')) {
       const next = { ...lot };
       for (const key of ['crop', 'region', 'quantity', 'offer']) {
@@ -177,9 +229,9 @@ export function createConversation(load = fetchPriceData) {
       if (/^(?:change crop|పంట మార్చండి)$/u.test(text)) { state.lot.crop = ''; state.stage = 'crop'; return ''; }
       if (/^(?:change (?:place|location)|ప్రాంతం మార్చండి)$/u.test(text)) { state.lot.region = ''; state.stage = 'region'; return ''; }
       if (yes.test(text)) return prices();
-      if (no.test(text)) { state.lot = empty(); state.stage = 'crop'; return ''; }
-      if ((parsed.lot.crop && parsed.lot.crop !== lot.crop) || (parsed.lot.region && parsed.lot.region !== lot.region)) {
-        apply({ ...(parsed.lot.crop ? { crop: parsed.lot.crop } : {}), ...(parsed.lot.region ? { region: parsed.lot.region } : {}) });
+      if (no.test(text)) { state.lot = empty(); state.stage = live && !state.origin ? 'region' : 'crop'; return ''; }
+      if ((parsed.lot.crop && parsed.lot.crop !== lot.crop) || (!live && parsed.lot.region && parsed.lot.region !== lot.region)) {
+        apply({ ...(parsed.lot.crop ? { crop: parsed.lot.crop } : {}), ...(!live && parsed.lot.region ? { region: parsed.lot.region } : {}) });
         return '';
       }
       state.issue = 'confirm';
@@ -205,7 +257,6 @@ export function createConversation(load = fetchPriceData) {
         state.stage = 'crop';
         return '';
       }
-      if (/^(?:old (?:report|prices)|archive|పాత (?:నివేదిక|ధరలు))$/u.test(text) && state.data.archiveAvailable) return prices('archive');
       if (/^(?:retry|try again|government prices|మళ్లీ ప్రయత్నించండి|ప్రభుత్వ ధరలు)$/u.test(text)) return prices();
     }
     if (/^(?:all (?:mandi )?prices|other mandis|prices only|అన్ని మండీ ధరలు|ధరలు మాత్రమే)$/u.test(text) && options.length) {
@@ -282,6 +333,7 @@ export function createConversation(load = fetchPriceData) {
       }
     }
     const update = interpretUpdate(raw, row ? [row] : [], lot);
+    if (live) delete update.values.region;
     if (!update.issues.length && Object.keys({ ...update.values, ...update.costs }).length &&
         (row || !Object.keys(update.costs).length) &&
         (lotGrams(lot) || ![...expenseKeys].some(key => key in update.values || key in update.costs))) {
@@ -292,5 +344,5 @@ export function createConversation(load = fetchPriceData) {
     return '';
   }
 
-  return { get state() { return state; }, answer, reset, summary };
+  return { get state() { return state; }, answer, reset, summary, setOrigin, setRadius, startTour };
 }

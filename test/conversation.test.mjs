@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { makeLocationIndex } from '../public/nearby.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createConversation } from '../public/conversation.mjs';
@@ -6,6 +8,13 @@ import { crops, demoData } from '../public/domain.mjs';
 import { createPriceProvider } from '../agmarknet.mjs';
 
 const provider = createPriceProvider({ key: '' });
+const index = makeLocationIndex(JSON.parse(readFileSync(new URL('../data/market-locations.json', import.meta.url))));
+const liveGuide = () => createConversation(async (crop, origin) => {
+  const area = origin.state === 'Andhra Pradesh' ? 'madanapalle' : 'hyderabad';
+  const archive = await provider(area, crop, 'archive');
+  return archive.kind === 'snapshot' ? { kind: 'official', rows: index.nearbyRows(archive.rows, origin, 100) } :
+    { kind: 'unavailable', reason: 'no-records', rows: [] };
+}, { live: true, resolvePlace: index.resolvePlace });
 const guide = () => createConversation((crop, area, source) => provider(area, crop, source));
 async function turns(flow, answers) {
   for (const [answer, stage] of answers) {
@@ -33,15 +42,14 @@ test('English guided comparison runs through spoken commands and recalculates a 
   assert.equal(await flow.answer('stop'), 'stop');
 });
 
-test('Telugu questions accept a complete sale, ask about missing information and keep the official archive distinct', async () => {
-  const flow = guide();
+test('Telugu live questions start with location and calculate from dated government rows', async () => {
+  const flow = liveGuide();
   await turns(flow, [
-    ['నాకు టమాటా ఉన్నాయి', 'region'], ['మదనపల్లె దగ్గర', 'scope'], ['అవును', 'unavailable'],
-    ['పాత నివేదిక', 'markets'], ['పుంగనూరు', 'marketCheck'], ['అవును', 'quantity'],
+    ['మదనపల్లె దగ్గర', 'crop'], ['నాకు టమాటా ఉన్నాయి', 'scope'], ['అవును', 'markets'], ['పుంగనూరు', 'marketCheck'], ['అవును', 'quantity'],
     ['ఐదు క్వింటాళ్లు', 'offer'], ['కిలోకు ఎనిమిది రూపాయలు', 'localCosts'], ['సున్నా', 'transport'],
     ['వెయ్యి రూపాయలు', 'selling'], ['రెండు వందల రూపాయలు', 'result'],
   ]);
-  assert.equal(flow.state.data.kind, 'snapshot');
+  assert.equal(flow.state.data.kind, 'official');
   assert.equal(flow.state.row.date, '2023-10-18');
   assert.equal(flow.summary().total.net, 380000);
   assert.equal(flow.summary().total.difference, -20000);
@@ -49,19 +57,19 @@ test('Telugu questions accept a complete sale, ask about missing information and
 });
 
 test('expanded crop vocabulary still requires a real matching report and supports skipping an offer', async () => {
-  const flow = guide();
+  const flow = liveGuide();
   assert.equal(Object.keys(crops).length, 15);
   await turns(flow, [
-    ['I have five quintals of potato near Hyderabad', 'scope'], ['yes', 'unavailable'],
-    ['old report', 'markets'], ['option one', 'marketCheck'], ['yes', 'offer'],
+    ['Hyderabad', 'crop'], ['I have five quintals of potato', 'scope'], ['yes', 'markets'], ['option one', 'marketCheck'], ['yes', 'offer'],
     ['skip', 'transport'], ['none', 'selling'], ['no fees', 'result'],
   ]);
   assert.equal(flow.state.lot.crop, 'potato');
-  assert.equal(flow.state.data.kind, 'snapshot');
+  assert.equal(flow.state.data.kind, 'official');
   assert.equal(flow.summary().local.net, null);
   assert.ok(flow.summary().total.net > 0);
   await turns(flow, [['all prices', 'markets'], ['change crop', 'crop'], ['chickpea', 'confirmChange'], ['yes', 'scope'], ['yes', 'unavailable']]);
-  assert.equal(flow.state.data.archiveAvailable, false);
+  await turns(flow, [['try example', 'unavailable']]);
+  assert.equal(flow.state.source, 'government');
   assert.equal(flow.state.options.length, 0);
 });
 

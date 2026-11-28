@@ -107,7 +107,7 @@ function dictation() {
       ${action(guidedStrings[lang].start, 'guide-start', 'mic', 'button solid speak')}
       ${action(guidedStrings[lang].manual, 'manual', 'crop', 'button outline')}
     </div>
-    <div class="example-actions">${action(guidedStrings[lang].wispr, 'guide-wispr', '', 'text-btn link-btn')}${action(L.example, 'example', '', 'text-btn link-btn')}</div>`;
+    <div class="example-actions">${action(guidedStrings[lang].wispr, 'guide-wispr', '', 'text-btn link-btn')}${action(guidedStrings[lang].tour, 'guide-tour', '', 'text-btn link-btn')}</div>`;
 }
 
 function select(name, label, items, current) {
@@ -367,9 +367,7 @@ function results() {
       ${row ? action(L.backToMarkets, 'markets', 'mandi') : ''}
       ${action(L.edit, 'edit', 'edit')}${action(L.newSale, 'new')}
       ${dataset?.archiveAvailable ? action(L.archiveExample, 'archive', 'sheet') : ''}
-      ${dataset?.kind === 'unavailable' && priceSource !== 'demo' ? action(L.switchDemo, 'demo') : ''}
       ${dataset?.reason === 'feed-unavailable' || dataset?.kind === 'cached' ? action(L.retry, 'retry') : ''}
-      ${dataset && (dataset.kind === 'demo' || dataset.kind === 'snapshot') ? action(L.switchGovernment, 'government', 'sheet') : ''}
     </div>`;
 }
 
@@ -825,17 +823,21 @@ document.addEventListener('click', event => {
     case 'data': case 'flow': return showDialog(link.dataset.action);
     case 'close': return by('dialog').close();
     case 'top': event.preventDefault(); return window.scrollTo({ top: 0 });
-    case 'guide-start': case 'guide-mic': case 'guide-wispr':
+    case 'guide-start': case 'guide-mic': case 'guide-wispr': case 'guide-tour': case 'manual':
       stopVoice();
-      guide.start(link.dataset.action === 'guide-wispr' ? 'wispr' : 'mic');
+      guide.start(link.dataset.action === 'manual' ? 'text' : link.dataset.action === 'guide-wispr' ? 'wispr' : 'mic',
+        link.dataset.action === 'guide-tour');
       drawStage();
       return by('workspace').scrollIntoView({ block: 'start', behavior: 'instant' });
     case 'guide-stop': return guide.pause();
+    case 'guide-location-skip': return guide.skipLocation();
+    case 'guide-radius': return guide.changeRadius(Number(link.dataset.radius));
     case 'guide-close':
       guide.close();
       return drawStage(true);
-    case 'example': return startExample();
-    case 'manual': return startConfirmation('crop');
+    case 'example':
+      guide.close();
+      return startExample();
     case 'tile': {
       const field = link.dataset.field;
       detail = field === detail ? '' : field;

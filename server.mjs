@@ -1,15 +1,17 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { crops, regions } from './public/domain.mjs';
+import { nearbyStates } from './public/nearby.mjs';
 import { createPriceProvider } from './agmarknet.mjs';
 
 const publicDir = fileURLToPath(new URL('./public/', import.meta.url));
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']], ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/app.mjs', ['app.mjs', 'text/javascript; charset=utf-8']], ['/strings.mjs', ['strings.mjs', 'text/javascript; charset=utf-8']],
-  ...['domain', 'guide', 'conversation', 'speech'].map(name => [
+  ...['domain', 'guide', 'conversation', 'speech', 'nearby'].map(name => [
     '/' + name + '.mjs', [name + '.mjs', 'text/javascript; charset=utf-8'],
   ]),
   ['/assets/mark.svg', ['assets/mark.svg', 'image/svg+xml']],
@@ -24,7 +26,7 @@ const files = new Map([
 ]);
 const headers = {
   'Content-Security-Policy': "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-  'Permissions-Policy': 'camera=(), microphone=(self), geolocation=()',
+  'Permissions-Policy': 'camera=(), microphone=(self), geolocation=(self)',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
 };
@@ -41,11 +43,23 @@ export function createServer({ key = process.env.DATA_GOV_IN_API_KEY, provider =
       const url = new URL(req.url, 'http://localhost');
       if (url.pathname === '/health') return json(200, { ok: true });
       if (url.pathname === '/api/status') return json(200, { governmentFeedConfigured: Boolean(key?.trim()) });
+      if (url.pathname === '/market-locations.json') {
+        const file = new URL('./data/market-locations.json', import.meta.url);
+        return send(200, 'application/json; charset=utf-8', await readFile(file), 'public, max-age=86400');
+      }
       if (url.pathname === '/api/prices') {
         const region = url.searchParams.get('region');
         const crop = url.searchParams.get('crop');
-        if (!Object.hasOwn(regions, region) || !Object.hasOwn(crops, crop)) return json(400, { error: 'Unknown crop or market area' });
+        const state = url.searchParams.get('state');
         const source = url.searchParams.get('source') ?? 'government';
+        if (!Object.hasOwn(crops, crop)) return json(400, { error: 'Unknown crop' });
+        if (state !== null) {
+          if (region !== null || !nearbyStates.includes(state) || source !== 'government') {
+            return json(400, { error: 'Unknown government market area' });
+          }
+          return json(200, await provider({ state }, crop, 'government'));
+        }
+        if (!Object.hasOwn(regions, region)) return json(400, { error: 'Unknown market area' });
         if (!['government', 'archive', 'demo'].includes(source)) return json(400, { error: 'Unknown price source' });
         return json(200, await provider(region, crop, source));
       }
@@ -60,6 +74,7 @@ export function createServer({ key = process.env.DATA_GOV_IN_API_KEY, provider =
 }
 
 if (fileURLToPath(import.meta.url) === process.argv[1]) {
+  try { loadEnvFile(); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   const host = process.env.HOST || '127.0.0.1';
   const port = Number(process.env.PORT || 4173);
   createServer().listen(port, host, () => console.log('Awaaz Kisan · http://' + host + ':' + port));

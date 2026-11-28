@@ -312,3 +312,4 @@ dialog p { margin-top: 12px; color: var(--quiet); }
 @media (max-width: 460px) {
   .guide-wide-totals { grid-template-columns: 1fr; }
 }
+[data-action="guide-radius"][aria-pressed="true"] { background: var(--green-light); border-color: var(--green); }

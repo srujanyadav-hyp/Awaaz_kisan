@@ -103,7 +103,8 @@ test('HTTP entry points serve the no-secret app, status, validation and labeled 
   assert.equal(app.status, 200);
   assert.match(await app.text(), /Awaaz Kisan/u);
   assert.match(app.headers.get('permissions-policy'), /microphone=\(self\)/u);
-  for (const path of ['/guide.mjs', '/speech.mjs', '/conversation.mjs']) {
+  assert.match(app.headers.get('permissions-policy'), /geolocation=\(self\)/u);
+  for (const path of ['/guide.mjs', '/speech.mjs', '/conversation.mjs', '/nearby.mjs']) {
     const script = await fetch(base + path);
     assert.equal(script.status, 200);
     assert.match(script.headers.get('content-type'), /javascript/u);
@@ -116,6 +117,13 @@ test('HTTP entry points serve the no-secret app, status, validation and labeled 
   assert.deepEqual(await (await fetch(base + '/health')).json(), { ok: true });
   assert.deepEqual(await (await fetch(base + '/api/status')).json(), { governmentFeedConfigured: false });
   assert.equal((await fetch(base + '/api/prices?region=warangal&crop=__proto__')).status, 400);
+  const locations = await fetch(base + '/market-locations.json');
+  assert.equal(locations.status, 200);
+  assert.ok((await locations.json()).length > 1000);
+  const stateLookUp = base + '/api/prices?state=Telangana&crop=onion';
+  const stateResult = await (await fetch(stateLookUp)).json();
+  assert.equal(stateResult.reason, 'not-configured');
+  assert.equal((await fetch(stateLookUp + '&source=demo')).status, 400);
   const query = base + '/api/prices?region=hyderabad&crop=onion';
   const initial = await (await fetch(query)).json();
   assert.deepEqual(initial, { kind: 'unavailable', reason: 'not-configured', rows: [], archiveAvailable: true });
