@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTranscript, sample, fixed, validateLot, calculateLocal, estimateMarket, demoData, groupRows } from '../public/domain.mjs';
+import { parseTranscript, applyTranscript, sample, fixed, validateLot, calculateLocal, estimateMarket, demoData, groupRows } from '../public/domain.mjs';
 
 test('both walkthrough transcripts resolve to the same four fields', () => {
   const expected = { crop: 'tomato', region: 'warangal', quantity: '500', quantityUnit: 'kg', offer: '18', offerUnit: 'kg', localCosts: '0' };
@@ -38,6 +38,17 @@ test('ambiguous crop, location, quantity and offer stay unconfirmed', () => {
   assert.equal(parseTranscript('Tomato ₹15/kg.').quantity, '');
   assert.equal(parseTranscript('Tomato, I spent ₹500 on transport.').offer, '');
   assert.equal(parseTranscript('I have 80 kg of mangoes in Guntur.').crop, '');
+});
+
+test('reopening a transcript keeps manual corrections and only applies newly described details', () => {
+  const previous = parseTranscript(sample.en);
+  const corrected = { ...previous, crop: 'onion', quantity: '600', localCosts: '85' };
+  assert.deepEqual(applyTranscript(corrected, previous, parseTranscript(sample.en)), corrected);
+
+  const revised = parseTranscript('I have 500 kilos of tomatoes in Warangal. A local trader offered ₹1900 per quintal.');
+  assert.deepEqual(applyTranscript(corrected, previous, revised), { ...corrected, offer: '1900', offerUnit: 'q' });
+  const partial = parseTranscript('In Warangal. A local trader offered ₹18 per kg.');
+  assert.deepEqual(applyTranscript(corrected, previous, partial), corrected);
 });
 
 test('validation enforces positive quantities and prices, meaningful precision and bounds', () => {

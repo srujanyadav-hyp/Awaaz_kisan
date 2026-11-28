@@ -42,8 +42,7 @@ test('queries the official endpoint with the expected filter, deduplicates concu
   const [a, b] = await Promise.all([provider('warangal', 'tomato'), provider('hyderabad', 'tomato')]);
   assert.equal(a.kind, 'official');
   assert.equal(a.rows.length, 1);
-  assert.equal(b.kind, 'official');
-  assert.equal(b.rows.length, 0);
+  assert.deepEqual(b, { kind: 'unavailable', reason: 'no-records', rows: [], archiveAvailable: true });
   assert.equal(calls, 1);
   assert.equal(JSON.stringify([a, b]).includes('test-key'), false);
 });
@@ -57,33 +56,42 @@ test('pagination requests the next page, and rate-limit fallback can retry', asy
     offsets.push(offset);
     return Response.json({ total: 1001, records: offset === 0 ? Array.from({ length: 1000 }, () => ({ ...row, district: 'Other' })) : [row] });
   } });
-  assert.equal((await provider('warangal', 'tomato')).reason, 'unavailable');
+  assert.deepEqual(await provider('warangal', 'tomato'), { kind: 'unavailable', reason: 'feed-unavailable', rows: [], archiveAvailable: false });
   failing = false;
   assert.equal((await provider('warangal', 'tomato')).rows.length, 1);
   assert.deepEqual(offsets, [0, 1000]);
 });
 
-test('missing keys skip the network and malformed responses are explicitly fictional', async () => {
-  const request = async () => { throw new Error('Network should be skipped'); };
-  const fallback = await createPriceProvider({ request })('warangal', 'tomato');
-  assert.equal(fallback.kind, 'demo');
-  assert.equal(fallback.reason, 'snapshot-missing');
-  const broken = createPriceProvider({ key: 'test-key', request: async () => Response.json({ records: [{ ...row }] }) });
-  assert.equal((await broken('warangal', 'tomato')).reason, 'unavailable');
+test('missing keys and malformed feeds return no prices until an example is explicitly requested', async () => {
+  let calls = 0;
+  const request = async () => { calls++; throw new Error('Unexpected network request'); };
+  const keyless = createPriceProvider({ request });
+  assert.deepEqual(await keyless('warangal', 'tomato'), {
+    kind: 'unavailable', reason: 'not-configured', rows: [], archiveAvailable: false,
+  });
+  assert.deepEqual(await keyless('warangal', 'tomato', 'archive'), {
+    kind: 'unavailable', reason: 'no-records', rows: [], archiveAvailable: false,
+  });
+  assert.equal((await keyless('warangal', 'tomato', 'demo')).kind, 'demo');
+  assert.equal(calls, 0);
+  const broken = createPriceProvider({ key: 'test-key', request: async () => Response.json({ records: [row] }) });
+  assert.deepEqual(await broken('warangal', 'tomato'), {
+    kind: 'unavailable', reason: 'feed-unavailable', rows: [], archiveAvailable: false,
+  });
 });
 
-test('the government archive opens without a key, and remains available when the keyed feed fails', async () => {
+test('a failed government feed offers access to a separately requested dated archive', async () => {
   const request = async () => { throw new Error('Offline'); };
   const configured = createPriceProvider({ key: 'test-key', request });
+  assert.deepEqual(await configured('hyderabad', 'tomato'), {
+    kind: 'unavailable', reason: 'feed-unavailable', rows: [], archiveAvailable: true,
+  });
   const archive = await configured('hyderabad', 'tomato', 'archive');
-  const dated = await configured('hyderabad', 'tomato');
-  assert.equal(archive.reason, 'snapshot');
-  assert.equal(dated.reason, 'unavailable');
-  assert.equal(dated.kind, 'snapshot');
-  assert.equal(dated.rows[0].date, '2023-10-18');
-  assert.equal(dated.rows[0].paisePerQuintal, 120000);
-  assert.ok(dated.source.startsWith('https://www.data.gov.in/'));
-  assert.equal(dated.rows.every(record => !record.selling && !record.transport), true);
+  assert.equal(archive.kind, 'snapshot');
+  assert.equal(archive.rows[0].date, '2023-10-18');
+  assert.equal(archive.rows[0].paisePerQuintal, 120000);
+  assert.ok(archive.source.startsWith('https://www.data.gov.in/'));
+  assert.equal(archive.rows.every(record => !record.selling && !record.transport), true);
 });
 
 test('HTTP entry points serve the no-secret app, status, validation and labeled fictional data', async t => {
@@ -95,7 +103,7 @@ test('HTTP entry points serve the no-secret app, status, validation and labeled 
   assert.equal(app.status, 200);
   assert.match(await app.text(), /Awaaz Kisan/u);
   assert.match(app.headers.get('permissions-policy'), /microphone=\(\)/u);
-  for (const asset of ['farmers-harvest.webp', 'sale-checklist.webp']) {
+  for (const asset of ['farmers-harvest.webp', 'sale-checklist.webp', 'crop-tomato.webp', 'crop-onion.webp', 'crop-chilli.webp']) {
     const illustration = await fetch(base + '/assets/' + asset, { method: 'HEAD' });
     assert.equal(illustration.status, 200);
     assert.equal(illustration.headers.get('content-type'), 'image/webp');
@@ -103,7 +111,10 @@ test('HTTP entry points serve the no-secret app, status, validation and labeled 
   assert.deepEqual(await (await fetch(base + '/health')).json(), { ok: true });
   assert.deepEqual(await (await fetch(base + '/api/status')).json(), { governmentFeedConfigured: false });
   assert.equal((await fetch(base + '/api/prices?region=warangal&crop=__proto__')).status, 400);
-  const prices = await (await fetch(base + '/api/prices?region=hyderabad&crop=onion')).json();
+  const query = base + '/api/prices?region=hyderabad&crop=onion';
+  const initial = await (await fetch(query)).json();
+  assert.deepEqual(initial, { kind: 'unavailable', reason: 'not-configured', rows: [], archiveAvailable: true });
+  const prices = await (await fetch(query + '&source=archive')).json();
   assert.equal(prices.kind, 'snapshot');
   assert.equal(prices.rows.length, 4);
   assert.equal(prices.rows.every(price => price.date === '2023-10-18'), true);

@@ -15,11 +15,6 @@ export const sample = {
   te: 'వరంగల్‌లో నా దగ్గర 500 కిలోల టమాటాలు ఉన్నాయి. స్థానిక వ్యాపారి కిలోకి ₹18 ఇస్తానన్నాడు.',
 };
 
-export const governmentExample = {
-  en: 'I have 500 kg of tomatoes in Hyderabad. My trader offered ₹10 per kg.',
-  te: 'హైదరాబాద్‌లో నా దగ్గర 500 కిలోల టమాటాలు ఉన్నాయి. స్థానిక వ్యాపారి కిలోకి ₹10 ఇస్తానన్నాడు.',
-};
-
 export const snapshotURL = 'https://www.data.gov.in/files/ogd20/ogdpv2dms/s3fs-public/Date-Wise-Prices-all-Commodity.xml';
 export const officialSource = 'https://data.gov.in/catalog/current-daily-price-various-commodities-various-markets-mandi';
 export const demoDate = '2026-11-15';
@@ -98,6 +93,17 @@ export function parseTranscript(raw) {
   const [quantity = '', quantityUnit = 'kg'] = quantities.size === 1 ? quantities.values().next().value : [];
   const [offer = '', offerUnit = 'kg'] = offers.size === 1 ? offers.values().next().value : [];
   return { crop: mentioned(crops, text), region: mentioned(regions, text), quantity, quantityUnit, offer, offerUnit, localCosts: '0' };
+}
+
+export function applyTranscript(lot, previous, parsed) {
+  const updated = { ...lot };
+  for (const [field, unit] of [['crop'], ['region'], ['quantity', 'quantityUnit'], ['offer', 'offerUnit']]) {
+    const same = parsed[field] === previous[field] && (!unit || parsed[unit] === previous[unit]);
+    if (same || (!parsed[field] && lot[field] !== previous[field])) continue;
+    updated[field] = parsed[field];
+    if (unit) updated[unit] = parsed[unit];
+  }
+  return updated;
 }
 
 const unitGrams = { kg: 1000, q: 100000, t: 1000000 };

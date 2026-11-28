@@ -1,4 +1,4 @@
-import { crops, regions, sample, governmentExample, snapshotURL, officialSource, demoData, parseTranscript, validateLot, calculateLocal, estimateMarket, fixed, groupRows, units } from './domain.mjs';
+import { crops, regions, sample, snapshotURL, officialSource, parseTranscript, applyTranscript, validateLot, calculateLocal, estimateMarket, fixed, groupRows, units } from './domain.mjs';
 import { strings } from './strings.mjs';
 
 const by = id => document.getElementById(id);
@@ -17,42 +17,53 @@ const paths = {
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
   crop: '<path d="M12 21V10m0 5C6 15 4 11 4 7c5 0 8 3 8 8Zm0-2c0-6 4-9 8-9 0 5-3 9-8 9Z"/>',
+  trader: '<circle cx="12" cy="7" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/>',
+  mandi: '<path d="M4 10v10h16V10M3 10l2-6h14l2 6zM9 20v-6h6v6"/>',
+  truck: '<path d="M2 5h12v12H2zM14 9h4l4 4v4h-8"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>',
   scale: '<path d="M12 3v18m-5 0h10M4 7h16M5 7l-3 7h6L5 7zm14 0-3 7h6l-3-7z"/>',
 };
 const icon = name => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
 const action = (text, name, symbol = '', cls = 'text-btn', more = '') =>
   `<button class="${cls}" type="button" data-action="${name}" ${more}>${symbol ? icon(symbol) : ''}<span>${e(text)}</span></button>`;
 
+const saleFields = ['crop', 'region', 'quantity', 'offer'];
+const errorsFor = {
+  crop: 'requiredCrop', region: 'requiredRegion', quantity: 'requiredQuantity', offer: 'requiredOffer', localCosts: 'requiredCosts',
+};
 let savedLanguage;
 try { savedLanguage = localStorage.getItem('awaaz-language'); } catch { /* Storage is optional. */ }
 let lang = savedLanguage === 'te' ? 'te' : 'en';
 let L = strings[lang];
 let step = 0;
+let composerOpen = false;
 let transcript = '';
-let transcriptUsed = false;
-let editing = false;
-let lot = parseTranscript('');
+let parsed = parseTranscript('');
+let lot = { ...parsed };
+let detail = '';
 let errors = {};
-let offerError = false;
-let offerDraft = null;
-let govConfigured = false;
 let priceSource = 'government';
 let dataset = null;
 let selectedGroup = '';
+let selectedMarket = '';
 let fetchVersion = 0;
+let lastScope = '';
+let costEditor = false;
+let costError = false;
+let offerEditor = false;
+let offerError = false;
+let offerDraft = null;
 let speaking = null;
 let voiceMessage = '';
 const costs = new Map();
 const costDrafts = new Map();
-const openCosts = new Set();
 const format = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 3 });
 const moneyFormats = [0, 2].map(digits => new Intl.NumberFormat('en-IN', {
   style: 'currency', currency: 'INR', maximumFractionDigits: 2, minimumFractionDigits: digits,
 }));
 const money = value => moneyFormats[value % 100 === 0 ? 0 : 1].format(value / 100);
 const dateLabel = date => new Intl.DateTimeFormat(lang === 'te' ? 'te-IN' : 'en-IN', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(date + 'T00:00:00Z'));
-const number = value => format.format(value);
-const fieldId = field => 'lot-' + field;
+const cropImage = crop => `<img class="crop-picture" src="/assets/crop-${crop}.webp" width="52" height="52" alt="">`;
+const rupee = '<span class="rupee-symbol" aria-hidden="true">₹</span>';
 
 function header() {
   by('header').innerHTML = `<div class="shell nav">
@@ -67,10 +78,6 @@ function header() {
   </div>`;
 }
 
-function footer() {
-  by('footer').innerHTML = `<span>${e(L.footer)}</span>${action(L.dataShort, 'data', 'sheet', 'text-btn footer-data')}`;
-}
-
 function steps() {
   const symbols = ['mic', 'check', 'scale'];
   return `<ol class="steps">${L.steps.map((label, index) =>
@@ -83,210 +90,221 @@ function dictation() {
       <div><h1 id="stage-heading" tabindex="-1">${e(L.heroLead)} <span>${e(L.heroTail)}</span></h1><p>${e(L.heroBody)}</p></div>
       <img class="phone-art" src="/assets/farmers-harvest.webp" width="900" height="675" alt="${e(L.harvestAlt)}">
     </div>
-    <div class="dictation-box">
-      <div class="dictation-label"><label for="transcript">${e(L.transcript)}</label>
-        ${action(L.sampleButton, 'sample', '', 'text-btn sample-button')}</div>
-      <textarea id="transcript" rows="3" maxlength="1200" aria-describedby="sale-prompts flow-hint" placeholder="${e(L.transcriptHint)}" dir="auto">${e(transcript)}</textarea>
-      <ul id="sale-prompts" class="sale-prompts">${[['crop', L.crop], ['pin', L.place], ['scale', L.quantity], ['rupee', L.price]].map(([symbol, label]) => `<li>${symbol === 'rupee' ? '<span class="prompt-rupee" aria-hidden="true">₹</span>' : icon(symbol)}${e(label)}</li>`).join('')}</ul>
-      <div class="dictation-bar">
-        ${action(L.focus, 'focus', 'mic', 'button dictate')}
-        <div><p id="flow-hint">${e(L.flowHint)}</p>${action(L.how, 'flow', 'help', 'text-btn flow-help')}</div>
+    <div class="entry-actions">
+      ${action(L.speak, 'speak', 'mic', 'button solid speak', 'aria-controls="composer" aria-expanded="' + composerOpen + '"')}
+      ${action(L.manual, 'manual', 'crop', 'button outline')}
+    </div>
+    <div class="dictation-box" id="composer" ${composerOpen ? '' : 'hidden'}>
+      <label for="transcript">${e(L.transcript)}</label>
+      <p id="flow-hint" class="field-hint">${e(L.flowHint)}</p>
+      <textarea id="transcript" rows="3" maxlength="1200" aria-describedby="flow-hint sale-prompts" placeholder="${e(L.transcriptHint)}" dir="auto">${e(transcript)}</textarea>
+      <ul id="sale-prompts" class="sale-prompts">${[['crop', L.crop], ['pin', L.region], ['scale', L.quantity], ['rupee', L.offer]].map(([symbol, label]) => `<li>${symbol === 'rupee' ? rupee : icon(symbol)}${e(label)}</li>`).join('')}</ul>
+      <div class="primary-actions">
+        ${action(L.review, 'review', 'check', 'button solid', 'id="review-button"' + (transcript.trim() ? '' : ' disabled'))}
+        ${action(L.how, 'flow', 'help')}
       </div>
     </div>
-    <div class="primary-actions">
-      ${action(L.review, 'review', 'check', 'button solid', 'id="review-button"' + (transcript.trim() ? '' : ' disabled'))}
-      ${action(L.manual, 'manual', 'keyboard')}
-    </div>`;
+    <div class="example-actions">${action(L.example, 'example', '', 'text-btn link-btn')}</div>`;
 }
 
-function preview() {
-  return `<div class="market-art"><img src="/assets/farmers-harvest.webp" width="900" height="675" alt="${e(L.harvestAlt)}" fetchpriority="high"></div>
-    <section class="example">
-      <div class="example-heading"><h2>${e(L.previewTitle)}</h2><span>${e(L.previewNote)}</span></div>
-      <p class="example-lot">${e(L.previewCrop)}</p>
-      <div class="preview-chart" role="group" aria-label="${e(L.net)}">
-        <div class="preview-line"><span>${e(L.yourOffer)}</span><strong>₹9,000</strong></div>
-        <div class="bar local" aria-hidden="true"></div>
-        <div class="preview-line"><span>${e(L.previewMarket)}</span><strong>₹11,100</strong></div>
-        <div class="bar market" aria-hidden="true"></div>
-      </div>
-      <div class="example-actions">${action(L.governmentExample, 'government-example', '', 'text-btn link-btn')}</div>
-    </section>`;
-}
-
-function select(name, label, items, current, attrs = '') {
-  return `<div class="select-wrap"><select name="${e(name)}" id="${e(name)}" aria-label="${e(label)}" ${attrs}>${items.map(([value, title]) =>
+function select(name, label, items, current) {
+  return `<div class="select-wrap"><select name="${e(name)}" id="${e(name)}" aria-label="${e(label)}">${items.map(([value, title]) =>
     `<option value="${e(value)}" ${value === current ? 'selected' : ''}>${e(title)}</option>`).join('')}</select>${icon('down')}</div>`;
 }
 
-function input(name, value, invalid = false, description = '', extra = '') {
-  return `<input type="text" inputmode="decimal" maxlength="24" name="${e(name)}" id="${e(name)}" value="${e(value)}" ${invalid ? 'aria-invalid="true"' : ''} ${description ? 'aria-describedby="' + e(description) + '"' : ''} ${extra}>`;
+function input(name, value, invalid = false, description = '') {
+  return `<input type="text" inputmode="decimal" maxlength="24" name="${e(name)}" id="${e(name)}" value="${e(value)}" ${invalid ? 'aria-invalid="true"' : ''} ${description ? 'aria-describedby="' + e(description) + '"' : ''}>`;
 }
 
 function errorText(id, text) {
-  return `<p class="form-error" id="${e(id)}">${e(text)}</p>`;
+  return `<p class="form-error" id="${e(id)}" role="alert">${e(text)}</p>`;
 }
 
-function lotSelect(field, items, error) {
-  const id = fieldId(field);
-  const list = [['', L.choose], ...Object.entries(items).map(([key, value]) => [key, value[lang]])];
-  return `<div class="field"><label for="${id}">${e(L[field])}</label>
-    ${select(id, L[field], list, lot[field], error ? 'aria-invalid="true" aria-describedby="' + id + '-error"' : '')}
-    ${error ? errorText(id + '-error', error) : ''}</div>`;
-}
-
-function unitField(field, current, currentUnit, error) {
-  const isOffer = field.includes('offer');
-  const label = isOffer ? L.offer : L.quantity;
+function unitField(field, label, current, unit, isOffer, error) {
   return `<div class="field"><label for="${field}">${e(label)}</label>
-    <div class="paired ${isOffer ? 'cash' : ''}">
-      ${isOffer ? '<span aria-hidden="true">₹</span>' : ''}
-      ${input(field, current, Boolean(error), error ? field + '-error' : '')}
-      ${select(field + '-unit', isOffer ? L.offerUnit : L.quantityUnit, units.map(unit => [unit, L.units[unit]]), currentUnit)}
-    </div>
-    ${error ? errorText(field + '-error', error) : ''}
+      <div class="paired ${isOffer ? 'cash' : ''}">
+        ${isOffer ? rupee : ''}
+        ${input(field, current, Boolean(error), error ? field + '-error' : '')}
+        ${select(field + '-unit', isOffer ? L.offerUnit : L.quantityUnit, units.map(key => [key, L.units[key]]), unit)}
+      </div>
+      ${error ? errorText(field + '-error', error) : ''}
+    </div>`;
+}
+
+function editTile(field, value, hint, symbol) {
+  return `<button class="sale-tile ${errors[field] ? 'invalid-tile' : ''}" type="button" id="tile-${field}" data-action="tile" data-field="${field}"
+    aria-expanded="${detail === field}" aria-controls="tile-editor">
+    <span class="tile-icon">${symbol}</span><span class="tile-text"><span>${e(L[field])}</span><strong>${e(value || hint)}</strong></span>${icon('edit')}</button>`;
+}
+
+function detailEditor() {
+  const field = detail;
+  const error = errors[field] && L[errorsFor[field]];
+  if (!field) return '<div id="tile-editor" hidden></div>';
+  if (field === 'crop' || field === 'region') {
+    const isCrop = field === 'crop';
+    return `<div id="tile-editor" class="editor"><h2 id="editor-title">${e(isCrop ? L.chooseCrop : L.chooseRegion)}</h2>
+      <div class="choice-grid" role="group" aria-labelledby="editor-title">${Object.entries(isCrop ? crops : regions).map(([key, value]) =>
+        `<button type="button" class="choice" data-action="pick" data-value="${key}" aria-pressed="${lot[field] === key}">
+          ${isCrop ? cropImage(key) : icon('pin')}<span>${e(value[lang])}</span></button>`).join('')}</div>
+      ${error ? errorText('editor-error', error) : ''}</div>`;
+  }
+  return `<div class="editor" id="tile-editor">
+    ${field === 'localCosts'
+      ? `<div class="field"><label for="detail-localCosts">${e(L.localCosts)} (₹)</label>
+          ${input('detail-localCosts', lot.localCosts, Boolean(error), error ? 'localCosts-error' : '')}
+          ${error ? errorText('localCosts-error', error) : ''}</div>`
+      : unitField('detail-' + field, L[field], lot[field], lot[field + 'Unit'], field === 'offer', error)}
+    <button type="submit" value="detail" class="button outline">${icon('check')}${e(L.save)}</button>
   </div>`;
 }
 
 function confirm() {
+  const crop = crops[lot.crop];
+  const cost = fixed(lot.localCosts, 2, 100000000);
   return `${steps()}
-    <div class="section-head confirm-head"><div><h1 id="stage-heading" tabindex="-1">${e(L.confirmTitle)}</h1><p>${e(transcriptUsed ? L.confirmPrefill : L.confirmCopy)}</p></div><img class="phone-check" src="/assets/sale-checklist.webp" width="520" height="520" alt=""></div>
-    ${Object.values(errors).some(Boolean) ? `<p class="form-error form-summary" role="alert">${e(L.invalid)}</p>` : ''}
+    <div class="section-head confirm-head">
+      <div><h1 id="stage-heading" tabindex="-1">${e(L.confirmTitle)}</h1><p>${e(L.confirmHint)}</p>
+        ${priceSource === 'demo' ? `<span class="source-note demo-note">${e(L.exampleSale)}</span>` : ''}</div>
+      <img class="phone-check" src="/assets/sale-checklist.webp" width="520" height="520" alt="">
+    </div>
     <form id="confirm-form" novalidate>
-      <div class="form-grid">
-        ${lotSelect('crop', crops, errors.crop && L.requiredCrop)}
-        ${lotSelect('region', regions, errors.region && L.requiredRegion)}
-        ${unitField('lot-quantity', lot.quantity, lot.quantityUnit, errors.quantity && L.requiredQuantity)}
-        ${unitField('lot-offer', lot.offer, lot.offerUnit, errors.offer && L.requiredOffer)}
-        <div class="field wide">
-          <label for="lot-localCosts">${e(L.localCosts)}</label>
-          ${input('lot-localCosts', lot.localCosts, errors.localCosts, 'cost-hint' + (errors.localCosts ? ' local-cost-error' : ''))}
-          <p class="field-hint" id="cost-hint">${e(L.localCostHint)}</p>
-          ${errors.localCosts ? errorText('local-cost-error', L.requiredCosts) : ''}
-        </div>
+      <div class="tile-grid">
+        ${editTile('crop', crop?.[lang], L.chooseCrop, crop ? cropImage(lot.crop) : icon('crop'))}
+        ${editTile('region', regions[lot.region]?.[lang], L.chooseRegion, icon('pin'))}
+        ${editTile('quantity', lot.quantity && lot.quantity + ' ' + L.units[lot.quantityUnit], L.addWeight, icon('scale'))}
+        ${editTile('offer', lot.offer && '₹' + lot.offer + ' / ' + L.units[lot.offerUnit], L.addOffer, rupee)}
       </div>
-      <div class="primary-actions"><button class="button solid" type="submit">${icon('chart')}<span>${e(L.compare)}</span></button>
-        ${action(L.back, 'back', '', 'button outline')}</div>
+      ${detail === 'localCosts' ? '' : detailEditor()}
+      ${action(L.localCosts + (cost === null ? '' : ' · ' + money(cost)), 'tile', 'edit', 'text-btn local-costs',
+        'id="tile-localCosts" data-field="localCosts" aria-controls="tile-editor" aria-expanded="' + (detail === 'localCosts') + '"')}
+      ${detail === 'localCosts' ? detailEditor() : ''}
+      ${Object.values(errors).some(Boolean) ? errorText('confirm-error', L.invalid) : ''}
+      <div class="primary-actions">
+        <button class="button solid" type="submit" value="compare">${icon('scale')}<span>${e(L.compare)}</span></button>
+        ${action(L.back, 'back', '', 'button outline')}
+      </div>
     </form>`;
 }
 
-function reviewSide() {
-  return `<section class="review-side ${transcriptUsed ? 'with-transcript' : ''}">
-    <img src="/assets/sale-checklist.webp" width="520" height="520" alt="">
-    ${transcriptUsed
-      ? `<h2>${e(L.yourWords)}</h2><blockquote dir="auto">${e(transcript)}</blockquote>`
-      : `<p>${e(L.sideReviewCopy)}</p>`}
-  </section>`;
-}
-
-function resultSide() {
-  const current = offerDraft || { value: lot.offer, unit: lot.offerUnit };
-  const local = calculateLocal(lot);
-  return `<section class="panel baseline">
-    <p class="eyebrow">${icon('pin')}${e(L.yourOffer)}</p>
-    <p class="baseline-net">${e(money(local.net))}</p>
-    <p class="baseline-caption">${e(L.sellTotal)} · ${e(money(fixed(lot.offer, 2, 1000000)))} / ${e(L.units[lot.offerUnit])}</p>
-    <div class="revise"><h2>${e(L.reviseTitle)}</h2>
-      <form id="offer-form" novalidate>
-        ${unitField('new-offer', current.value, current.unit, offerError && L.requiredOffer)}
-        <button type="submit" class="button outline">${icon('edit')}<span>${e(L.updateOffer)}</span></button>
-      </form>
-    </div>
-  </section>`;
+function sideArt() {
+  return step === 0
+    ? `<div class="market-art"><img src="/assets/farmers-harvest.webp" width="900" height="675" alt="${e(L.harvestAlt)}" fetchpriority="high"></div>`
+    : '<div class="review-side"><img src="/assets/sale-checklist.webp" width="520" height="520" alt=""></div>';
 }
 
 function groups() { return groupRows(dataset?.rows || []); }
-
-function variety(group) { return group.variety === 'Local' ? L.localVariety : group.variety; }
+function activeGroup() { return groups().find(group => group.key === selectedGroup); }
+function activeMarket(group = activeGroup()) { return group?.rows.find(row => row.id === selectedMarket); }
 function marketName(row) { return lang === 'te' && row.marketTe ? row.marketTe : row.market; }
-
-function costsFor(row) {
-  return costs.get(row.id) || { transport: row.transport, selling: row.selling };
+function costsFor(row) { return costs.get(row.id) || { transport: row.transport, selling: row.selling }; }
+function estimate(row, local) {
+  if (!row) return null;
+  const values = costsFor(row);
+  return estimateMarket(row, local.grams, values.transport, values.selling, local.net);
 }
 
-function resultRows(group) {
-  if (!group) return [];
-  const local = calculateLocal(lot);
-  return group.rows.map(row => {
-    const values = costsFor(row);
-    return { row, ...estimateMarket(row, local.grams, values.transport, values.selling, local.net) };
-  });
+function sourceLabel() {
+  if (!dataset || dataset.kind === 'unavailable') return '';
+  return L[{ demo: 'demoTitle', snapshot: 'archiveTitle', official: 'officialTitle' }[dataset.kind]];
 }
 
-function marketCard(result, index) {
-  const { row, gross, net, difference, travelCost, sellingCost } = result;
+function costForm(row) {
   const draft = costDrafts.get(row.id) || costsFor(row);
-  const id = 'market-' + index;
-  return `<article class="market-card" aria-labelledby="${id}">
-    <div class="market-top"><div><h3 id="${id}">${e(marketName(row))}</h3>
-      ${row.district ? `<p class="market-district">${e(row.district)}, ${e(row.state)}</p>` : ''}
-      <p class="rate"><span>${e(L.reportedPrice)}</span> <strong>${e(money(row.paisePerQuintal))} / ${e(L.units.q)}</strong></p>
-    </div><div class="market-estimate">
-      <span>${e(L.net)}</span>
-      ${net === null ? `<p class="net-missing">${e(L.netMissing)}</p>` :
-        `<strong>${e(money(net))}</strong><p class="difference ${difference < 0 ? 'lower' : ''}">${difference ? e(money(Math.abs(difference))) + ' ' + e(difference > 0 ? L.more : L.less) : e(L.same)}</p>`}
-    </div></div>
-    <details class="cost-details" data-row="${index}" ${openCosts.has(row.id) || net === null ? 'open' : ''}>
-      <summary><span>${e(L.breakdown)}</span><span class="summary-tail">${net === null ? '' : e(money(travelCost + sellingCost))} ${icon('down')}</span></summary>
-      <p class="gross"><span>${e(L.gross)}</span><strong>${e(money(gross))}</strong></p>
-      <p class="field-hint">${e(dataset.kind === 'demo' ? L.demoCosts : L.costHelp)}</p>
-      <form class="cost-form" novalidate data-row="${index}">
-        <div class="cost-fields">
-          <div class="field"><label for="${id}-transport">${e(L.transport)}</label>${input(id + '-transport', draft.transport, false, '', 'required pattern="[0-9౦-౯०-९,.\\u202f]{1,24}"')}</div>
-          <div class="field"><label for="${id}-selling">${e(L.selling)}</label>${input(id + '-selling', draft.selling, false, '', 'required pattern="[0-9౦-౯०-९,.\\u202f]{1,24}"')}</div>
-        </div>
-        <p class="form-error cost-error" id="${id}-cost-error" role="alert" hidden></p>
-        <button type="submit" class="button outline">${e(L.updateCosts)}</button>
-      </form>
-    </details>
-  </article>`;
+  const travelInvalid = costError && fixed(draft.transport, 2, 100000000) === null;
+  const sellingInvalid = costError && fixed(draft.selling, 2, 100000000) === null;
+  return `<form class="editor result-editor" id="cost-form" novalidate>
+    <h2>${e(L.costs)}</h2>
+    <div class="cost-fields">
+      <div class="field"><label for="market-transport">${e(L.transport)}</label>${input('market-transport', draft.transport, travelInvalid, travelInvalid ? 'cost-error' : '')}</div>
+      <div class="field"><label for="market-selling">${e(L.selling)}</label>${input('market-selling', draft.selling, sellingInvalid, sellingInvalid ? 'cost-error' : '')}</div>
+    </div>
+    <p class="field-hint">${e(L.costHelp)}</p>
+    ${costError ? errorText('cost-error', L.requiredCosts) : ''}
+    <button type="submit" class="button solid">${icon('check')}${e(L.save)}</button>
+  </form>`;
 }
 
-function dataInfo() {
-  if (dataset.kind === 'demo') {
-    return {
-      title: L.demoTitle,
-      copy: dataset.reason === 'unavailable' ? L.feedFailed : dataset.reason === 'snapshot-missing' ? L.noSnapshot : L.demoBody,
-    };
-  }
-  if (dataset.kind === 'snapshot') {
-    return { title: L.archiveTitle, copy: dataset.reason === 'unavailable' ? L.archiveFallback : L.archiveCopy };
-  }
-  return { title: L.officialTitle, copy: L.resultCopy };
+function offerForm() {
+  const draft = offerDraft || { value: lot.offer, unit: lot.offerUnit };
+  return `<form id="offer-form" class="editor result-editor" novalidate>
+    ${unitField('new-offer', L.offer, draft.value, draft.unit, true, offerError && L.requiredOffer)}
+    <button type="submit" class="button solid">${icon('check')}${e(L.updateOffer)}</button>
+  </form>`;
+}
+
+function marketPickers(list, group) {
+  return `<div class="result-pickers">
+    ${dataset.kind !== 'demo' ? `<div class="field"><label for="variety-group">${e(L.group)}</label>
+      ${select('variety-group', L.group, [['', L.choose], ...list.map(item => [item.key,
+        (item.variety === 'Local' ? L.localVariety : item.variety) + ' / ' + item.grade + ' · ' + dateLabel(item.date)])], selectedGroup)}
+      ${group ? '' : `<p class="field-hint">${e(L.skipGroup)}</p>`}</div>` : ''}
+    ${group ? `<div class="field"><label for="market-select">${e(L.mandi)}</label>
+      ${select('market-select', L.mandi, [['', L.chooseMandi], ...group.rows.map(row => [row.id, marketName(row)])], selectedMarket)}</div>` : ''}
+  </div>`;
+}
+
+function comparison(local, row, total) {
+  return `<div class="price-pair ${row ? '' : 'local-only'}">
+    <section class="price-box trader-price"><h2>${icon('trader')}${e(L.trader)}</h2><strong>${e(money(local.net))}</strong></section>
+    ${row ? `<section class="price-box mandi-price" aria-label="${e(L.net)}">
+      <h2>${icon('mandi')}${e(marketName(row))}</h2>
+      ${total.net === null ? `<p>${e(L.pendingAmount)}</p>` : `<strong>${e(money(total.net))}</strong>`}
+    </section>` : ''}
+  </div>
+  ${total?.difference != null ? `<p class="difference-banner ${total.difference < 0 ? 'difference-lower' : ''}">${total.difference ?
+    `<strong>${e(money(Math.abs(total.difference)))}</strong> ${e(total.difference > 0 ? L.more : L.less)}` : e(L.same)}</p>` : ''}`;
+}
+
+function priceDetails(row, total) {
+  return `<div class="reported-rate">
+    <span>${e(dataset.kind === 'demo' ? L.exampleRate : L.reportedPrice)} <strong>${e(money(row.paisePerQuintal))} / ${e(L.units.q)}</strong></span>
+    ${dataset.kind === 'official' ? `<span>${e(sourceLabel())} · <time datetime="${e(row.date)}">${e(dateLabel(row.date))}</time></span>` : ''}
+  </div>
+  <details class="price-details">
+    <summary>${e(L.breakdown)}${icon('down')}</summary>
+    <dl><div><dt>${e(L.gross)}</dt><dd>${e(money(total.gross))}</dd></div>
+    ${total.net === null ? '' : `<div><dt>${e(L.costs)}</dt><dd>−${e(money(total.travelCost + total.sellingCost))}</dd></div>`}</dl>
+    ${dataset.kind === 'demo' ? '' : `<p class="field-hint">${e(L.resultCopy)}</p>`}
+  </details>`;
 }
 
 function results() {
   const list = groups();
-  const group = list.find(item => item.key === selectedGroup);
-  const info = dataset && dataInfo();
+  const group = activeGroup();
+  const row = activeMarket(group);
   const local = calculateLocal(lot);
+  const total = estimate(row, local);
+  const source = sourceLabel();
   return `${steps()}
     <div class="section-head results-head"><h1 id="stage-heading" tabindex="-1">${e(L.results)}</h1>
-      <p>${e(crops[lot.crop][lang])} · ${e(regions[lot.region][lang])} · ${e(number(local.grams / 1000))} ${e(L.units.kg)}</p>
-      <div class="result-actions">${action(L.edit, 'edit', 'edit')}${action(L.newSale, 'new', '', 'text-btn link-btn')}</div></div>
-    <div class="mobile-baseline"><div><p>${e(L.sellTotal)}</p><strong>${e(money(local.net))}</strong></div>${action(L.reviseTitle, 'go-to-offer', 'edit', 'text-btn')}</div>
-    ${!dataset ? `<div class="result-notice" role="status">${e(L.loading)}</div>` : `
-      <div class="result-notice ${dataset.kind !== 'official' ? 'demo-notice' : ''}">${icon('sheet')}<div>
-        <strong>${e(info.title)}</strong>
-        <p>${e(info.copy)}</p>
-        ${dataset.kind === 'snapshot' ? `<p>${e(L.reportedOn)} · <time datetime="${e(dataset.rows[0].date)}">${e(dateLabel(dataset.rows[0].date))}</time></p>` : ''}
-        ${priceSource === 'demo' ? action(L.switchGovernment, 'use-government', '', 'text-btn link-btn') :
-          dataset.kind !== 'demo' ? action(L.switchDemo, 'use-demo', '', 'text-btn link-btn') : ''}
-        ${dataset.reason === 'unavailable' && govConfigured ? action(L.retry, 'retry', '', 'text-btn link-btn') : ''}
-        </div></div>
-      ${list.length ? `<div class="results-filter">
-        <div class="field"><label for="variety-group">${e(L.group)}</label>
-          ${select('variety-group', L.group, (dataset.kind === 'demo' ? [] : [['', L.choose]]).concat(list.map(item => [item.key, variety(item) + ' / ' + item.grade + ' · ' + dateLabel(item.date)])), selectedGroup)}
-          ${dataset.kind !== 'demo' ? `<p class="field-hint">${e(L.skipGroup)}</p>` : ''}</div>
-        ${group ? action(speaking ? L.listening : L.listen, 'listen', speaking ? 'stop' : 'sound', 'button outline', 'id="listen-button"') : ''}</div>
-        <p id="voice-message" class="field-hint" aria-live="polite" ${voiceMessage ? '' : 'hidden'}>${e(voiceMessage)}</p>
-        ${group ? `<div class="market-head"><h3>${e(L.matches)} <span>${group.rows.length}</span></h3><p>${e(dataset.kind === 'demo' ? L.demoReport : L.reportedOn)} · <time datetime="${e(group.date)}">${e(dateLabel(group.date))}</time></p></div>
-          ${group.rows.length === 1 ? `<p class="field-hint partial">${e(L.partial)}</p>` : ''}
-          <div class="market-list">${resultRows(group).map(marketCard).join('')}</div>
-          ${dataset.kind === 'demo' ? `<p class="result-caution">${e(L.resultCopy)}</p>` : ''}` :
-          `<div class="empty-state"><h3>${e(L.chooseGroupTitle)}</h3></div>`}`
-        : `<div class="empty-state"><h3>${e(L.noDataTitle)}</h3><p>${e(L.noData)}</p></div>`}
-    `}`;
+      <p>${e(crops[lot.crop][lang])} · ${e(regions[lot.region][lang])} · ${e(lot.quantity)} ${e(L.units[lot.quantityUnit])}</p></div>
+    ${!dataset ? `<p class="field-hint loading" role="status">${e(L.loading)}</p>` : ''}
+    ${source && !row ? `<p class="source-note ${dataset.kind === 'official' ? '' : 'demo-note'}">${e(source)}
+      ${dataset.kind === 'snapshot' ? `· <time datetime="${e(dataset.rows[0].date)}">${e(dateLabel(dataset.rows[0].date))}</time>` : ''}</p>` : ''}
+    ${row && dataset.kind !== 'official' ? `<p class="source-note demo-note">${e(source)}
+      ${dataset.kind === 'snapshot' ? `· <time datetime="${e(row.date)}">${e(dateLabel(row.date))}</time>` : ''}</p>` : ''}
+    ${list.length ? marketPickers(list, group) : ''}
+    ${comparison(local, row, total)}
+    ${dataset?.kind === 'unavailable' ? `<div class="empty-state">${icon('sheet')}<div><h2>${e(L.noDataTitle)}</h2>
+      <p>${e(dataset.reason === 'feed-unavailable' ? L.feedFailed : L.noData)}</p></div></div>` : ''}
+    <div class="result-actions">
+      ${dataset ? action(speaking ? L.listening : L.listen, 'listen', speaking ? 'stop' : 'sound', 'button outline', 'id="listen-button"') : ''}
+      ${row ? action(total.net === null ? L.addCosts : L.editCosts, 'costs', 'truck', total.net === null ? 'button solid' : 'button outline',
+        'id="cost-button" aria-expanded="' + costEditor + '" aria-controls="cost-section"') : ''}
+      ${action(L.reviseTitle, 'offer', 'edit', 'button outline', 'id="offer-button" aria-expanded="' + offerEditor + '" aria-controls="offer-section"')}
+    </div>
+    <p id="voice-message" class="field-hint" aria-live="polite" ${voiceMessage ? '' : 'hidden'}>${e(voiceMessage)}</p>
+    <div id="cost-section" ${row && costEditor ? '' : 'hidden'}>${row && costEditor ? costForm(row) : ''}</div>
+    <div id="offer-section" ${offerEditor ? '' : 'hidden'}>${offerEditor ? offerForm() : ''}</div>
+    ${row ? priceDetails(row, total) : ''}
+    <div class="other-actions">
+      ${action(L.edit, 'edit', 'edit')}${action(L.newSale, 'new')}
+      ${dataset?.archiveAvailable ? action(L.archiveExample, 'archive', 'sheet') : ''}
+      ${dataset?.kind === 'unavailable' ? action(L.switchDemo, 'demo') : ''}
+      ${dataset?.reason === 'feed-unavailable' ? action(L.retry, 'retry') : ''}
+      ${dataset && (dataset.kind === 'demo' || dataset.kind === 'snapshot') ? action(L.switchGovernment, 'government', 'sheet') : ''}
+    </div>`;
 }
 
 function announce(message) {
@@ -297,10 +315,10 @@ function announce(message) {
 
 function drawStage(focus = false) {
   by('workspace').dataset.stage = ['entry', 'confirm', 'results'][step];
-  by('primary').setAttribute('aria-labelledby', 'stage-heading');
-  by('side').setAttribute('aria-label', [L.previewTitle, L.yourWords, L.yourOffer][step]);
   by('primary').innerHTML = [dictation, confirm, results][step]();
-  by('side').innerHTML = [preview, reviewSide, resultSide][step]();
+  by('side').hidden = step === 2;
+  by('side').setAttribute('aria-label', L.app);
+  by('side').innerHTML = step === 2 ? '' : sideArt();
   if (focus) {
     by('stage-heading').focus({ preventScroll: true });
     by('workspace').scrollIntoView({ block: 'start', behavior: 'instant' });
@@ -313,7 +331,7 @@ function draw() {
   document.querySelector('.skip').textContent = L.skip;
   header();
   drawStage();
-  footer();
+  by('footer').innerHTML = `<span>${e(L.footer)}</span>${action(L.dataShort, 'data', 'sheet', 'text-btn footer-data')}`;
 }
 
 function setLang(next) {
@@ -331,7 +349,7 @@ function showDialog(type) {
   const data = type === 'data';
   const title = data ? L.dataDialogTitle : L.flowDialogTitle;
   const link = data ? officialSource : 'https://docs.wisprflow.ai/articles/3152211871-setup-guide';
-  const blocks = data ? [L.dataDialog1, L.dataDialog2, L.dataDialog3] : [L.flowInstall, L.flowDesktop, L.flowMobile];
+  const blocks = data ? [L.dataDialog1, L.dataDialog2, L.dataDialog3] : [L.flowMobile, L.flowDesktop];
   by('dialog').setAttribute('aria-labelledby', 'dialog-title');
   by('dialog').innerHTML = `<div class="dialog-top"><h2 id="dialog-title">${e(title)}</h2>
     <button type="button" class="icon-button" data-action="close" aria-label="${e(L.close)}" autofocus>${icon('close')}</button></div>
@@ -341,98 +359,142 @@ function showDialog(type) {
   by('dialog').showModal();
 }
 
+function focusEditor() {
+  const panel = by('tile-editor');
+  (panel.querySelector('input') || panel.querySelector('[aria-pressed="true"]') || panel.querySelector('button'))?.focus();
+}
+
+function startConfirmation(field = '') {
+  detail = field;
+  errors = {};
+  step = 1;
+  drawStage(true);
+  if (field) focusEditor();
+}
+
+function startExample() {
+  transcript = sample[lang];
+  parsed = parseTranscript(transcript);
+  lot = { ...parsed };
+  composerOpen = true;
+  priceSource = 'demo';
+  startConfirmation();
+}
+
+function reviewTranscript() {
+  const next = parseTranscript(transcript);
+  lot = applyTranscript(lot, parsed, next);
+  parsed = next;
+  startConfirmation();
+}
+
 function fresh() {
   fetchVersion++;
   stopVoice();
-  voiceMessage = '';
   step = 0;
-  lot = parseTranscript('');
+  composerOpen = false;
   transcript = '';
-  transcriptUsed = false;
-  editing = false;
+  parsed = parseTranscript('');
+  lot = { ...parsed };
+  detail = '';
+  errors = {};
+  priceSource = 'government';
   dataset = null;
   selectedGroup = '';
-  errors = {};
+  selectedMarket = '';
+  lastScope = '';
+  costEditor = false;
+  offerEditor = false;
+  costError = false;
   offerError = false;
   offerDraft = null;
+  voiceMessage = '';
   costs.clear();
   costDrafts.clear();
-  openCosts.clear();
-  lastScope = '';
-  priceSource = 'government';
-  header();
   drawStage(true);
 }
 
-function beginReview(fromTranscript) {
-  errors = {};
-  if (fromTranscript) {
-    transcriptUsed = true;
-    lot = parseTranscript(transcript);
-  } else if (!editing) {
-    transcriptUsed = false;
-    priceSource = 'government';
-    lot = parseTranscript('');
+function finishDetail() {
+  const field = detail;
+  delete errors[field];
+  detail = '';
+  drawStage();
+  by('tile-' + field).focus({ preventScroll: true });
+}
+
+function checkSale(submitter) {
+  const invalid = validateLot(lot);
+  if (submitter?.value === 'detail') {
+    if (!invalid[detail]) return finishDetail();
+    errors[detail] = true;
+    drawStage();
+    return focusEditor();
   }
-  step = 1;
-  drawStage(true);
+  const first = [...saleFields, 'localCosts'].find(field => invalid[field]);
+  if (first) {
+    errors = { [first]: true };
+    detail = first;
+    drawStage();
+    return focusEditor();
+  }
+  errors = {};
+  detail = '';
+  if (priceSource === 'archive' && !lastScope.startsWith(lot.crop + '/' + lot.region + '/')) priceSource = 'government';
+  step = 2;
+  loadPrices(true);
 }
 
-function fillSample() {
-  transcript = sample[lang];
-  priceSource = 'demo';
-  by('transcript').value = transcript;
-  by('review-button').disabled = false;
-  by('transcript').focus();
+function chooseInitialMarket(group) {
+  return group && (dataset.kind === 'demo' || group.rows.length === 1) ? group.rows[0].id : '';
 }
 
-let lastScope = '';
 async function loadPrices(focus = false) {
   const version = ++fetchVersion;
   const { crop, region } = lot;
-  const scope = [crop, region, calculateLocal(lot).grams].join('/');
+  const scope = [crop, region, calculateLocal(lot).grams, priceSource].join('/');
   const sameScope = scope === lastScope;
+  const previousGroup = sameScope ? selectedGroup : '';
+  const previousMarket = sameScope ? selectedMarket : '';
   if (!sameScope) {
     costs.clear();
     costDrafts.clear();
-    openCosts.clear();
   }
   lastScope = scope;
   stopVoice();
   voiceMessage = '';
-  const previousGroup = sameScope ? selectedGroup : '';
-  const previousKind = dataset?.kind;
+  costEditor = false;
+  offerEditor = false;
+  costError = false;
+  offerError = false;
+  offerDraft = null;
   dataset = null;
   selectedGroup = '';
+  selectedMarket = '';
   drawStage(focus);
+
   let responseData;
   try {
     const query = new URLSearchParams({ crop, region, source: priceSource });
     const response = await fetch('/api/prices?' + query);
     if (!response.ok) throw new Error('Price API unavailable');
     responseData = await response.json();
-    if (!['demo', 'official', 'snapshot'].includes(responseData.kind) || !Array.isArray(responseData.rows)) throw new Error('Invalid price response');
+    const allowedKind = { demo: 'demo', government: 'official', archive: 'snapshot' }[priceSource];
+    if (![allowedKind, 'unavailable'].includes(responseData.kind) || !Array.isArray(responseData.rows)) throw new Error('Invalid price response');
   } catch {
-    responseData = { ...demoData(region, crop), reason: 'unavailable' };
+    responseData = { kind: 'unavailable', reason: 'feed-unavailable', rows: [] };
   }
   if (version !== fetchVersion || step !== 2) return;
   dataset = responseData;
+
   const list = groups();
-  if (previousKind && previousKind !== dataset.kind) {
-    costs.clear();
-    costDrafts.clear();
-    openCosts.clear();
-  }
-  if (dataset.kind === 'demo') selectedGroup = list[0]?.key || '';
-  else if (previousKind === dataset.kind && list.some(group => group.key === previousGroup)) selectedGroup = previousGroup;
-  const active = document.activeElement;
-  const activeId = active.id;
-  const activeForm = active.form?.id;
+  selectedGroup = list.some(group => group.key === previousGroup) ? previousGroup :
+    dataset.kind === 'demo' ? list[0]?.key || '' : '';
+  const group = activeGroup();
+  selectedMarket = group?.rows.some(row => row.id === previousMarket) ? previousMarket : chooseInitialMarket(group);
+  const activeId = document.activeElement.id;
   drawStage();
-  const focusTarget = (activeId && by(activeId)) ||
-    (activeForm && by(activeForm)?.querySelector('button[type="submit"]'));
-  focusTarget?.focus?.({ preventScroll: true });
-  announce(dataInfo().title);
+  if (activeId) by(activeId)?.focus({ preventScroll: true });
+  announce(sourceLabel() || L.noDataTitle);
 }
 
 function voiceButton() {
@@ -452,10 +514,26 @@ function stopVoice() {
   voiceButton();
 }
 
+function speechLines() {
+  if (dataset.kind === 'unavailable') return [L.noDataTitle, dataset.reason === 'feed-unavailable' ? L.feedFailed : L.noData];
+  const local = calculateLocal(lot);
+  const group = activeGroup();
+  const row = activeMarket(group);
+  const total = estimate(row, local);
+  const speakMoney = amount => format.format(amount / 100) + ' ' + L.ttsRupees;
+  const lines = [dataset.kind === 'demo' ? L.ttsDemo : sourceLabel(), L.ttsIntro + ' ' + speakMoney(local.net)];
+  if (!group) return [...lines, L.skipGroup];
+  if (!row) return [...lines, L.chooseMandi];
+  if (dataset.kind !== 'demo') lines.push(dateLabel(row.date));
+  if (total.net === null) return [...lines, marketName(row), L.ttsMissing];
+  lines.push(marketName(row) + ', ' + L.ttsMarket + ' ' + speakMoney(total.net));
+  lines.push(total.difference ? speakMoney(Math.abs(total.difference)) + ' ' + (total.difference > 0 ? L.more : L.less) : L.same);
+  if (dataset.kind !== 'demo') lines.push(L.resultCopy);
+  return lines;
+}
+
 function readResults() {
   if (speaking) return stopVoice();
-  const group = groups().find(item => item.key === selectedGroup);
-  if (!group) return;
   const synth = window.speechSynthesis;
   const languageCode = lang === 'te' ? 'te' : 'en';
   const voices = synth?.getVoices().filter(voice => voice.lang.toLowerCase().split(/[-_]/u)[0] === languageCode);
@@ -465,16 +543,7 @@ function readResults() {
     voiceMessage = L.voiceUnavailable;
     return voiceButton();
   }
-  const speakMoney = amount => number(amount / 100) + ' ' + L.ttsRupees;
-  const lines = [
-    dataset.kind === 'demo' ? L.ttsDemo : dataInfo().title + '. ' + L.reportedOn + ' ' + dateLabel(group.date) + '.',
-    L.ttsIntro + ' ' + speakMoney(calculateLocal(lot).net) + '.',
-    ...resultRows(group).map(({ row, net, difference }) => marketName(row) + ', ' + (net === null ? L.ttsMissing :
-      L.ttsMarket + ' ' + speakMoney(net) + '. ' +
-      (difference === 0 ? L.same : speakMoney(Math.abs(difference)) + ' ' + (difference > 0 ? L.more : L.less)) + '.')),
-    L.ttsCaution,
-  ];
-  const utterance = new SpeechSynthesisUtterance(lines.join(' '));
+  const utterance = new SpeechSynthesisUtterance(speechLines().join('. '));
   utterance.lang = voice.lang;
   utterance.voice = voice;
   utterance.rate = 0.9;
@@ -491,36 +560,42 @@ function readResults() {
   try { synth.speak(utterance); } catch { finish(true); }
 }
 
-function rowForForm(form) {
-  return groups().find(item => item.key === selectedGroup)?.rows[Number(form.dataset.row)];
-}
-
-function applyCosts(form) {
-  const row = rowForForm(form);
+function saveCosts() {
+  const row = activeMarket();
   if (!row) return;
-  const values = costDrafts.get(row.id) || costsFor(row);
-  const bad = Object.entries(values).filter(([, value]) => fixed(value, 2, 100000000) === null);
-  const error = form.querySelector('.cost-error');
-  for (const field of form.querySelectorAll('input')) {
-    const invalid = bad.some(([name]) => field.name.endsWith('-' + name));
-    field.toggleAttribute('aria-invalid', invalid);
-    if (invalid) field.setAttribute('aria-invalid', 'true');
-    if (invalid) field.setAttribute('aria-describedby', error.id);
-    else field.removeAttribute('aria-describedby');
-  }
-  if (bad.length) {
-    error.textContent = L.requiredCosts;
-    error.hidden = false;
-    form.querySelector('[aria-invalid="true"]').focus();
-    return;
+  const values = { transport: by('market-transport').value, selling: by('market-selling').value };
+  costDrafts.set(row.id, values);
+  costError = Object.values(values).some(value => fixed(value, 2, 100000000) === null);
+  if (costError) {
+    drawStage();
+    return by('cost-form').querySelector('[aria-invalid="true"]').focus();
   }
   stopVoice();
   voiceMessage = '';
   costs.set(row.id, values);
-  openCosts.add(row.id);
+  costDrafts.delete(row.id);
+  costEditor = false;
   drawStage();
-  document.querySelector('.cost-form[data-row="' + form.dataset.row + '"] button').focus({ preventScroll: true });
+  by('cost-button').focus({ preventScroll: true });
   announce(L.costUpdated);
+}
+
+function saveOffer() {
+  const next = { ...lot, offer: by('new-offer').value, offerUnit: by('new-offer-unit').value };
+  offerError = validateLot(next).offer;
+  if (offerError) {
+    offerDraft = { value: next.offer, unit: next.offerUnit };
+    drawStage();
+    return by('new-offer').focus();
+  }
+  stopVoice();
+  voiceMessage = '';
+  lot = next;
+  offerDraft = null;
+  offerEditor = false;
+  drawStage();
+  by('offer-button').focus({ preventScroll: true });
+  announce(L.offerUpdated);
 }
 
 document.addEventListener('input', event => {
@@ -530,64 +605,38 @@ document.addEventListener('input', event => {
     if (transcript !== sample.en && transcript !== sample.te) priceSource = 'government';
     by('review-button').disabled = !transcript.trim();
   } else if (target.form?.id === 'confirm-form') {
-    const fields = { 'lot-crop': 'crop', 'lot-region': 'region', 'lot-quantity': 'quantity', 'lot-quantity-unit': 'quantityUnit', 'lot-offer': 'offer', 'lot-offer-unit': 'offerUnit', 'lot-localCosts': 'localCosts' };
+    const fields = { 'detail-quantity': 'quantity', 'detail-quantity-unit': 'quantityUnit', 'detail-offer': 'offer', 'detail-offer-unit': 'offerUnit', 'detail-localCosts': 'localCosts' };
     if (fields[target.id]) lot[fields[target.id]] = target.value;
   } else if (target.form?.id === 'offer-form') {
     offerDraft = { value: by('new-offer').value, unit: by('new-offer-unit').value };
-  } else if (target.form?.classList.contains('cost-form')) {
-    const row = rowForForm(target.form);
-    if (row) {
-      const fields = target.form.querySelectorAll('input');
-      costDrafts.set(row.id, { transport: fields[0].value, selling: fields[1].value });
-    }
+  } else if (target.form?.id === 'cost-form') {
+    const row = activeMarket();
+    if (row) costDrafts.set(row.id, { transport: by('market-transport').value, selling: by('market-selling').value });
   }
 });
 
 document.addEventListener('change', event => {
-  if (event.target.id !== 'variety-group') return;
+  const { id, value } = event.target;
+  if (id !== 'variety-group' && id !== 'market-select') return;
   stopVoice();
   voiceMessage = '';
-  selectedGroup = event.target.value;
+  costEditor = false;
+  costError = false;
+  if (id === 'variety-group') {
+    selectedGroup = value;
+    selectedMarket = chooseInitialMarket(activeGroup());
+  } else {
+    selectedMarket = value;
+  }
   drawStage();
-  by('variety-group').focus({ preventScroll: true });
+  by(id).focus({ preventScroll: true });
 });
 
-document.addEventListener('toggle', event => {
-  if (!event.target.matches?.('details[data-row]') || !event.target.isConnected) return;
-  const row = rowForForm(event.target);
-  if (!row) return;
-  if (event.target.open) openCosts.add(row.id);
-  else openCosts.delete(row.id);
-}, true);
-
 document.addEventListener('submit', event => {
-  const form = event.target;
   event.preventDefault();
-  if (form.id === 'confirm-form') {
-    errors = validateLot(lot);
-    if (Object.values(errors).some(Boolean)) {
-      drawStage();
-      by('primary').querySelector('[aria-invalid="true"]').focus();
-      return;
-    }
-    errors = {};
-    step = 2;
-    offerDraft = null;
-    offerError = false;
-    loadPrices(true);
-  } else if (form.id === 'offer-form') {
-    const next = { ...lot, offer: by('new-offer').value, offerUnit: by('new-offer-unit').value };
-    offerError = validateLot(next).offer;
-    if (!offerError) {
-      stopVoice();
-      voiceMessage = '';
-      lot = next;
-      offerDraft = null;
-      announce(L.offerUpdated);
-    }
-    drawStage();
-    (offerError ? by('new-offer') : by('offer-form').querySelector('button')).focus({ preventScroll: true });
-  } else if (form.classList.contains('cost-form')) applyCosts(form);
+  if (event.target.id === 'confirm-form') checkSale(event.submitter);
+  else if (event.target.id === 'cost-form') saveCosts();
+  else if (event.target.id === 'offer-form') saveOffer();
 });
 
 document.addEventListener('click', event => {
@@ -598,34 +647,47 @@ document.addEventListener('click', event => {
     case 'data': case 'flow': return showDialog(link.dataset.action);
     case 'close': return by('dialog').close();
     case 'top': event.preventDefault(); return window.scrollTo({ top: 0 });
-    case 'focus': return by('transcript').focus();
-    case 'sample': return fillSample();
-    case 'government-example':
-      transcript = governmentExample[lang];
-      priceSource = 'government';
-      return beginReview(true);
-    case 'use-government': case 'use-demo':
-      priceSource = link.dataset.action === 'use-demo' ? 'demo' : 'government';
-      return loadPrices(true);
-    case 'manual': return beginReview(false);
-    case 'review': return beginReview(true);
-    case 'back': step = 0; return drawStage(true);
+    case 'speak':
+      composerOpen = true;
+      by('composer').hidden = false;
+      link.setAttribute('aria-expanded', 'true');
+      return by('transcript').focus();
+    case 'example': return startExample();
+    case 'manual': return startConfirmation('crop');
+    case 'review': return reviewTranscript();
+    case 'tile': {
+      const field = link.dataset.field;
+      detail = field === detail ? '' : field;
+      drawStage();
+      return detail ? focusEditor() : by('tile-' + field).focus({ preventScroll: true });
+    }
+    case 'pick':
+      lot[detail] = link.dataset.value;
+      return finishDetail();
+    case 'back':
+      step = 0;
+      return drawStage(true);
     case 'new': return fresh();
+    case 'demo': case 'government': case 'archive':
+      priceSource = link.dataset.action;
+      return loadPrices(true);
     case 'retry': return loadPrices(true);
     case 'listen': return readResults();
-    case 'go-to-offer': return by('new-offer').focus();
+    case 'costs':
+      costEditor = !costEditor;
+      if (costEditor) offerEditor = false;
+      drawStage();
+      return by(costEditor ? 'market-transport' : 'cost-button').focus();
+    case 'offer':
+      offerEditor = !offerEditor;
+      if (offerEditor) costEditor = false;
+      drawStage();
+      return by(offerEditor ? 'new-offer' : 'offer-button').focus();
     case 'edit':
       fetchVersion++;
       stopVoice();
-      editing = true;
-      step = 1;
-      return drawStage(true);
+      return startConfirmation();
   }
 });
 
 draw();
-fetch('/api/status').then(response => response.ok ? response.json() : null).then(status => {
-  if (status?.governmentFeedConfigured) {
-    govConfigured = true;
-  }
-}).catch(() => { /* The labeled demo remains usable. */ });

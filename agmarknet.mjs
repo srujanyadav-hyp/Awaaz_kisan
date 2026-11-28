@@ -77,15 +77,18 @@ export function createPriceProvider({ key, request = fetch, ttl = 5 * 60 * 1000 
     throw new Error('Price response exceeded limit');
   }
 
-  function snapshotOrDemo(region, crop, feedFailed) {
-    const rows = officialRows(snapshot.records, region, crop);
-    if (rows.length) return { kind: 'snapshot', rows, reason: feedFailed ? 'unavailable' : 'snapshot', source: snapshot.source };
-    return { ...demoData(region, crop), reason: feedFailed ? 'unavailable' : 'snapshot-missing' };
-  }
-
   return async (region, crop, source = 'government') => {
     if (source === 'demo') return demoData(region, crop);
-    if (!apiKey || source === 'archive') return snapshotOrDemo(region, crop, false);
+    const archiveRows = officialRows(snapshot.records, region, crop);
+    const unavailable = reason => ({
+      kind: 'unavailable', reason, rows: [],
+      archiveAvailable: source === 'government' && archiveRows.length > 0,
+    });
+    if (source === 'archive') {
+      if (!archiveRows.length) return unavailable('no-records');
+      return { kind: 'snapshot', rows: archiveRows, source: snapshot.source };
+    }
+    if (!apiKey) return unavailable('not-configured');
     const area = regions[region];
     const cacheKey = area.state + '/' + crop;
     let entry = cache.get(cacheKey);
@@ -96,9 +99,10 @@ export function createPriceProvider({ key, request = fetch, ttl = 5 * 60 * 1000 
       pending.catch(() => { if (cache.get(cacheKey) === entry) cache.delete(cacheKey); });
     }
     try {
-      return { kind: 'official', rows: officialRows(await entry.pending, region, crop) };
+      const rows = officialRows(await entry.pending, region, crop);
+      return rows.length ? { kind: 'official', rows } : unavailable('no-records');
     } catch {
-      return snapshotOrDemo(region, crop, true);
+      return unavailable('feed-unavailable');
     }
   };
 }
