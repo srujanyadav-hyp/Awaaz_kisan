@@ -94,7 +94,7 @@ test('HTTP entry points serve the no-secret app, status, validation and labeled 
   assert.equal(app.status, 200);
   assert.match(await app.text(), /Awaaz Kisan/u);
   assert.match(app.headers.get('permissions-policy'), /microphone=\(\)/u);
-  assert.equal((await fetch(base + '/assets/tomato-harvest.jpg', { method: 'HEAD' })).headers.get('content-type'), 'image/jpeg');
+  assert.equal((await fetch(base + '/assets/mandi-stall.webp', { method: 'HEAD' })).headers.get('content-type'), 'image/webp');
   assert.deepEqual(await (await fetch(base + '/health')).json(), { ok: true });
   assert.deepEqual(await (await fetch(base + '/api/status')).json(), { governmentFeedConfigured: false });
   assert.equal((await fetch(base + '/api/prices?region=warangal&crop=__proto__')).status, 400);

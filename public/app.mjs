@@ -5,7 +5,6 @@ const by = id => document.getElementById(id);
 const e = value => String(value ?? '').replace(/[&<>"']/gu, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const paths = {
   mic: '<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/>',
-  waveform: '<path d="M2 12h2m3-4v8m5-13v18m5-13v8m3-4h2"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4m.1 3h.01"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   chart: '<path d="M3 3v17h18M8 15v-4m5 4V7m5 8V4"/>',
@@ -17,8 +16,8 @@ const paths = {
   stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
-  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18m-9-9a14 14 0 0 1 0 18m0-18a14 14 0 0 0 0 18"/>',
-  spark: '<path d="M12 2c0 6-4 10-10 10 6 0 10 4 10 10 0-6 4-10 10-10-6 0-10-4-10-10Z"/>',
+  crop: '<path d="M12 21V10m0 5C6 15 4 11 4 7c5 0 8 3 8 8Zm0-2c0-6 4-9 8-9 0 5-3 9-8 9Z"/>',
+  scale: '<path d="M12 3v18m-5 0h10M4 7h16M5 7l-3 7h6L5 7zm14 0-3 7h6l-3-7z"/>',
 };
 const icon = name => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
 const action = (text, name, symbol = '', cls = 'text-btn', more = '') =>
@@ -56,15 +55,10 @@ const number = value => format.format(value);
 const fieldId = field => 'lot-' + field;
 
 function header() {
-  const mode = dataset?.kind === 'demo' ? L.prototype : govConfigured && dataset?.kind !== 'snapshot' ? L.connected : L.archive;
   by('header').innerHTML = `<div class="shell nav">
-    <a class="brand" href="#top" aria-label="${e(L.app)}" data-action="top"><img src="/assets/mark.svg" width="43" height="43" alt=""><span><strong>${e(L.app)}</strong><small lang="${lang === 'en' ? 'te' : 'en'}">${e(L.appLocal)}</small></span></a>
-    <nav aria-label="${e(L.navCompare)}" class="nav-links">
-      <a class="current" href="#workspace">${e(L.navCompare)}</a>
-      ${action(L.navGuide, 'flow')}
-    </nav>
+    <a class="brand" href="#top" aria-label="${e(L.app)}" data-action="top"><img src="/assets/mark.svg" width="44" height="44" alt=""><span><strong>${e(L.app)}</strong><small lang="${lang === 'en' ? 'te' : 'en'}">${e(L.appLocal)}</small></span></a>
     <div class="nav-actions">
-      ${action(mode, 'data', 'sheet', 'mode')}
+      ${action(L.dataShort, 'data', 'sheet', 'text-btn data-short')}
       <div class="language" role="group" aria-label="${e(L.lang)}">
         <button type="button" lang="en" data-action="en" aria-pressed="${lang === 'en'}">EN</button>
         <button type="button" lang="te" data-action="te" aria-pressed="${lang === 'te'}">తెలుగు</button>
@@ -73,37 +67,30 @@ function header() {
   </div>`;
 }
 
-function hero() {
-  by('hero').innerHTML = `<img class="hero-image" src="/assets/tomato-harvest.jpg" width="1700" height="567" alt="${e(L.heroAlt)}" fetchpriority="high">
-    <div class="hero-copy">
-      <p class="hero-tag">${icon('waveform')}${e(L.heroTag)}</p>
-      <h1 id="hero-title">${e(L.heroFirst)} <em>${e(L.heroAccent)}</em></h1>
-      <p class="hero-body">${e(L.heroBody)}</p>
-    </div>`;
-}
-
 function footer() {
-  by('footer').innerHTML = `<span>${e(L.footer)}</span>${action(L.sourceLink, 'data', 'sheet')}`;
+  by('footer').innerHTML = `<span>${e(L.footer)}</span>${action(L.dataShort, 'data', 'sheet', 'text-btn footer-data')}`;
 }
 
 function steps() {
-  return `<ol class="steps">${L.steps.map((label, index) => `<li class="${index < step ? 'done' : ''}" ${index === step ? 'aria-current="step"' : ''}><span class="step-icon" aria-hidden="true">${index < step ? icon('check') : index + 1}</span><span>${e(label)}</span></li>`).join('')}</ol>`;
+  const symbols = ['mic', 'check', 'scale'];
+  return `<ol class="steps">${L.steps.map((label, index) =>
+    `<li class="${index < step ? 'done' : ''}" ${index === step ? 'aria-current="step"' : ''}><span class="step-icon">${icon(symbols[index])}</span><span>${e(label)}</span></li>`).join('')}</ol>`;
 }
 
 function dictation() {
   return `${steps()}
-    <div class="section-head">
-      <h2 id="stage-heading" tabindex="-1">${e(L.askTitle)}</h2>
-      <p>${e(L.askCopy)}</p>
+    <div class="service-intro">
+      <div><h1 id="stage-heading" tabindex="-1">${e(L.heroLead)} <span>${e(L.heroTail)}</span></h1><p>${e(L.heroBody)}</p></div>
+      <img class="phone-art" src="/assets/mandi-stall.webp" width="900" height="675" alt="">
     </div>
     <div class="dictation-box">
       <div class="dictation-label"><label for="transcript">${e(L.transcript)}</label>
-      ${action(L.sampleButton, 'sample', 'spark', 'text-btn sample-button')}</div>
-      <textarea id="transcript" rows="3" maxlength="1200" aria-describedby="flow-hint" placeholder="${e(L.transcriptHint)}" ${transcript ? 'dir="auto"' : ''}>${e(transcript)}</textarea>
+        ${action(L.sampleButton, 'sample', '', 'text-btn sample-button')}</div>
+      <textarea id="transcript" rows="3" maxlength="1200" aria-describedby="sale-prompts flow-hint" placeholder="${e(L.transcriptHint)}" dir="auto">${e(transcript)}</textarea>
+      <ul id="sale-prompts" class="sale-prompts">${[['crop', L.crop], ['pin', L.place], ['scale', L.quantity], ['rupee', L.price]].map(([symbol, label]) => `<li>${symbol === 'rupee' ? '<span class="prompt-rupee" aria-hidden="true">₹</span>' : icon(symbol)}${e(label)}</li>`).join('')}</ul>
       <div class="dictation-bar">
         ${action(L.focus, 'focus', 'mic', 'button dictate')}
-        <span id="flow-hint">${e(L.flowHint)}</span>
-        ${action(L.how, 'flow', 'help', 'text-btn flow-mobile')}
+        <div><p id="flow-hint">${e(L.flowHint)}</p>${action(L.how, 'flow', 'help', 'text-btn flow-help')}</div>
       </div>
     </div>
     <div class="primary-actions">
@@ -112,28 +99,19 @@ function dictation() {
     </div>`;
 }
 
-function sourceCard(withExample = false) {
-  return `<section class="panel about">
-    <div class="source-icon">${icon('sheet')}</div><div><h3>${e(L.sourceTitle)}</h3><p>${e(L.sourceCopy)}</p>${action(L.sourceLink, 'data', '', 'text-btn link-btn')}
-      ${withExample ? action(L.snapshotExample, 'snapshot-example', '', 'text-btn link-btn archive-example') : ''}</div>
-  </section>`;
-}
-
 function preview() {
-  return `<section class="panel preview">
-    <p class="eyebrow">${icon('chart')}${e(L.previewTag)}</p>
-    <h2>${e(L.previewTitle)}</h2>
-    <p class="preview-crop">${icon('pin')}${e(L.previewCrop)}</p>
-    <div class="preview-chart" role="group" aria-label="${e(L.net)}">
-      <div class="preview-line"><span>${e(L.yourOffer)}</span><strong>₹9,000</strong></div>
-      <div class="bar local" aria-hidden="true"></div>
-      <div class="preview-line"><span>${e(L.previewMarket)}</span><strong>₹11,100</strong></div>
-      <div class="bar market" aria-hidden="true"></div>
-    </div>
-    <div class="preview-bottom"><strong>+₹2,100</strong><span>${e(L.previewDifference)}</span></div>
-    <p class="preview-note">${e(L.previewNote)}</p>
-    ${action(L.previewAction, 'sample-review', 'check', 'button outline sample-action')}
-  </section>${sourceCard(true)}`;
+  return `<div class="market-art"><img src="/assets/mandi-stall.webp" width="900" height="675" alt="" fetchpriority="high"></div>
+    <section class="example">
+      <div class="example-heading"><h2>${e(L.previewTitle)}</h2><span>${e(L.previewNote)}</span></div>
+      <p class="example-lot">${e(L.previewCrop)}</p>
+      <div class="preview-chart" role="group" aria-label="${e(L.net)}">
+        <div class="preview-line"><span>${e(L.yourOffer)}</span><strong>₹9,000</strong></div>
+        <div class="bar local" aria-hidden="true"></div>
+        <div class="preview-line"><span>${e(L.previewMarket)}</span><strong>₹11,100</strong></div>
+        <div class="bar market" aria-hidden="true"></div>
+      </div>
+      <div class="example-actions">${action(L.snapshotExample, 'snapshot-example', '', 'text-btn link-btn')}</div>
+    </section>`;
 }
 
 function select(name, label, items, current, attrs = '') {
@@ -172,8 +150,7 @@ function unitField(field, current, currentUnit, error) {
 
 function confirm() {
   return `${steps()}
-    <div class="section-head"><h2 id="stage-heading" tabindex="-1">${e(L.confirmTitle)}</h2><p>${e(L.confirmCopy)}</p></div>
-    ${transcriptUsed ? `<p class="tip">${icon('check')}${e(L.confirmPrefill)}</p>` : ''}
+    <div class="section-head confirm-head"><div><h1 id="stage-heading" tabindex="-1">${e(L.confirmTitle)}</h1><p>${e(transcriptUsed ? L.confirmPrefill : L.confirmCopy)}</p></div><img class="phone-check" src="/assets/sale-check.webp" width="520" height="520" alt=""></div>
     ${Object.values(errors).some(Boolean) ? `<p class="form-error form-summary" role="alert">${e(L.invalid)}</p>` : ''}
     <form id="confirm-form" novalidate>
       <div class="form-grid">
@@ -194,8 +171,12 @@ function confirm() {
 }
 
 function reviewSide() {
-  return `<section class="panel preview review-side"><div class="source-icon">${icon('check')}</div><h2>${e(L.sideReviewTitle)}</h2><p>${e(L.sideReviewCopy)}</p>
-    ${transcriptUsed ? `<blockquote dir="auto">${e(transcript)}</blockquote>` : ''}</section>${sourceCard()}`;
+  return `<section class="review-side ${transcriptUsed ? 'with-transcript' : ''}">
+    <img src="/assets/sale-check.webp" width="520" height="520" alt="">
+    ${transcriptUsed
+      ? `<h2>${e(L.yourWords)}</h2><blockquote dir="auto">${e(transcript)}</blockquote>`
+      : `<p>${e(L.sideReviewCopy)}</p>`}
+  </section>`;
 }
 
 function resultSide() {
@@ -205,13 +186,13 @@ function resultSide() {
     <p class="eyebrow">${icon('pin')}${e(L.yourOffer)}</p>
     <p class="baseline-net">${e(money(local.net))}</p>
     <p class="baseline-caption">${e(L.sellTotal)} · ${e(money(fixed(lot.offer, 2, 1000000)))} / ${e(L.units[lot.offerUnit])}</p>
-    <div class="revise"><h2>${e(L.reviseTitle)}</h2><p>${e(L.reviseCopy)}</p>
+    <div class="revise"><h2>${e(L.reviseTitle)}</h2>
       <form id="offer-form" novalidate>
         ${unitField('new-offer', current.value, current.unit, offerError && L.requiredOffer)}
         <button type="submit" class="button outline">${icon('edit')}<span>${e(L.updateOffer)}</span></button>
       </form>
     </div>
-  </section>${sourceCard()}`;
+  </section>`;
 }
 
 function groups() { return groupRows(dataset?.rows || []); }
@@ -280,7 +261,7 @@ function results() {
   const info = dataset && dataInfo();
   const local = calculateLocal(lot);
   return `${steps()}
-    <div class="section-head results-head"><h2 id="stage-heading" tabindex="-1">${e(L.results)}</h2>
+    <div class="section-head results-head"><h1 id="stage-heading" tabindex="-1">${e(L.results)}</h1>
       <p>${e(crops[lot.crop][lang])} · ${e(regions[lot.region][lang])} · ${e(number(local.grams / 1000))} ${e(L.units.kg)}</p>
       <div class="result-actions">${action(L.edit, 'edit', 'edit')}${action(L.newSale, 'new', '', 'text-btn link-btn')}</div></div>
     <div class="mobile-baseline"><div><p>${e(L.sellTotal)}</p><strong>${e(money(local.net))}</strong></div>${action(L.reviseTitle, 'go-to-offer', 'edit', 'text-btn')}</div>
@@ -315,8 +296,9 @@ function announce(message) {
 }
 
 function drawStage(focus = false) {
-  by('primary').setAttribute('aria-label', L.navCompare);
-  by('side').setAttribute('aria-label', L.sourceTitle);
+  by('workspace').dataset.stage = ['entry', 'confirm', 'results'][step];
+  by('primary').setAttribute('aria-labelledby', 'stage-heading');
+  by('side').setAttribute('aria-label', [L.previewTitle, L.yourWords, L.yourOffer][step]);
   by('primary').innerHTML = [dictation, confirm, results][step]();
   by('side').innerHTML = [preview, reviewSide, resultSide][step]();
   if (focus) {
@@ -330,7 +312,6 @@ function draw() {
   document.title = L.app + ' · ' + L.navCompare;
   document.querySelector('.skip').textContent = L.skip;
   header();
-  hero();
   drawStage();
   footer();
 }
@@ -397,10 +378,9 @@ function beginReview(fromTranscript) {
   drawStage(true);
 }
 
-function fillSample(move) {
+function fillSample() {
   transcript = sample[lang];
   priceSource = 'demo';
-  if (move) return beginReview(true);
   by('transcript').value = transcript;
   by('review-button').disabled = false;
   by('transcript').focus();
@@ -448,12 +428,9 @@ async function loadPrices(focus = false) {
   const active = document.activeElement;
   const activeId = active.id;
   const activeForm = active.form?.id;
-  const headerAction = by('header').contains(active) ? active.dataset.action : '';
-  header();
   drawStage();
   const focusTarget = (activeId && by(activeId)) ||
-    (activeForm && by(activeForm)?.querySelector('button[type="submit"]')) ||
-    (headerAction && by('header').querySelector('[data-action="' + headerAction + '"]'));
+    (activeForm && by(activeForm)?.querySelector('button[type="submit"]'));
   focusTarget?.focus?.({ preventScroll: true });
   announce(dataInfo().title);
 }
@@ -622,8 +599,7 @@ document.addEventListener('click', event => {
     case 'close': return by('dialog').close();
     case 'top': event.preventDefault(); return window.scrollTo({ top: 0 });
     case 'focus': return by('transcript').focus();
-    case 'sample': return fillSample(false);
-    case 'sample-review': return fillSample(true);
+    case 'sample': return fillSample();
     case 'snapshot-example':
       transcript = snapshotExample[lang];
       priceSource = 'archive';
@@ -651,6 +627,5 @@ draw();
 fetch('/api/status').then(response => response.ok ? response.json() : null).then(status => {
   if (status?.governmentFeedConfigured) {
     govConfigured = true;
-    if (!by('header').contains(document.activeElement)) header();
   }
 }).catch(() => { /* The labeled demo remains usable. */ });
