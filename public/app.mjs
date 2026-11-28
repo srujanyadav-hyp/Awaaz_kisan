@@ -81,7 +81,7 @@ function dictation() {
   return `${steps()}
     <div class="service-intro">
       <div><h1 id="stage-heading" tabindex="-1">${e(L.heroLead)} <span>${e(L.heroTail)}</span></h1><p>${e(L.heroBody)}</p></div>
-      <img class="phone-art" src="/assets/farming-community.webp" width="900" height="675" alt="">
+      <img class="phone-art" src="/assets/farmers-harvest.webp" width="900" height="675" alt="${e(L.harvestAlt)}">
     </div>
     <div class="dictation-box">
       <div class="dictation-label"><label for="transcript">${e(L.transcript)}</label>
@@ -100,7 +100,7 @@ function dictation() {
 }
 
 function preview() {
-  return `<div class="market-art"><img src="/assets/farming-community.webp" width="900" height="675" alt="" fetchpriority="high"></div>
+  return `<div class="market-art"><img src="/assets/farmers-harvest.webp" width="900" height="675" alt="${e(L.harvestAlt)}" fetchpriority="high"></div>
     <section class="example">
       <div class="example-heading"><h2>${e(L.previewTitle)}</h2><span>${e(L.previewNote)}</span></div>
       <p class="example-lot">${e(L.previewCrop)}</p>

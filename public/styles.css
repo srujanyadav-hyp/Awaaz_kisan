@@ -231,11 +231,11 @@ dialog p { margin-top: 12px; color: var(--quiet); }
   .steps li:not(:last-child)::after { width: 9px; margin-left: 2px; }
   .step-icon { width: 26px; height: 26px; }
   .step-icon svg { width: 17px; height: 17px; }
-  .service-intro { display: grid; align-items: center; grid-template-columns: minmax(0, 1.65fr) minmax(92px, 1fr); gap: 6px; }
+  .service-intro { display: grid; align-items: center; grid-template-columns: minmax(0, 1.38fr) minmax(94px, 1fr); gap: 6px; }
   .service-intro h1 { font-size: clamp(2.02rem, 8.7vw, 3.45rem); }
   .service-intro p { font-size: .88rem; margin-top: 6px; }
   :lang(te) .service-intro h1 { font-size: clamp(1.58rem, 6.3vw, 2.45rem); }
-  .phone-art { display: block; width: 100%; height: auto; border-radius: 50%; background: #eddfb1; }
+  .phone-art { display: block; width: 100%; height: auto; background: radial-gradient(circle closest-side, #eddfb1 98%, transparent); }
   .market-art { display: none; }
   .example { border: 0; margin: 0 18px 12px; padding: 0; }
   .dictation-box { margin-top: 14px; }

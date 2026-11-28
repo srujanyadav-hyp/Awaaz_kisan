@@ -95,7 +95,7 @@ test('HTTP entry points serve the no-secret app, status, validation and labeled 
   assert.equal(app.status, 200);
   assert.match(await app.text(), /Awaaz Kisan/u);
   assert.match(app.headers.get('permissions-policy'), /microphone=\(\)/u);
-  for (const asset of ['farming-community.webp', 'sale-checklist.webp']) {
+  for (const asset of ['farmers-harvest.webp', 'sale-checklist.webp']) {
     const illustration = await fetch(base + '/assets/' + asset, { method: 'HEAD' });
     assert.equal(illustration.status, 200);
     assert.equal(illustration.headers.get('content-type'), 'image/webp');

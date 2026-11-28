@@ -13,7 +13,7 @@ const files = new Map([
   ['/assets/fraunces.woff2', ['assets/fraunces.woff2', 'font/woff2']],
   ['/assets/manrope.woff2', ['assets/manrope.woff2', 'font/woff2']],
   ['/assets/noto-sans-telugu.woff2', ['assets/noto-sans-telugu.woff2', 'font/woff2']],
-  ['/assets/farming-community.webp', ['assets/farming-community.webp', 'image/webp']],
+  ['/assets/farmers-harvest.webp', ['assets/farmers-harvest.webp', 'image/webp']],
   ['/assets/sale-checklist.webp', ['assets/sale-checklist.webp', 'image/webp']],
 ]);
 const headers = {
