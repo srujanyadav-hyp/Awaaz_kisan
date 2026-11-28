@@ -188,7 +188,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     const text = clean(raw);
     if (!text || state.stage === 'loading') return '';
     state.lastAnswer = raw;
-    state.issue = transcriptIssue(raw);
+    state.issue = live && state.stage === 'region' ? '' : transcriptIssue(raw);
     if (state.issue) return '';
     if (/^(?:stop(?: listening)?|pause|ఆపు|ఆపండి)$/u.test(text)) return 'stop';
     if (/^(?:english|switch to english|ఇంగ్లీష్|ఆంగ్లం)$/u.test(text)) return 'en';

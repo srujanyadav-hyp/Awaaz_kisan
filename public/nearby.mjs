@@ -73,8 +73,8 @@ export function makeLocationIndex(records) {
     const parts = raw.split(/[,/]+/u).map(part => part.trim()).filter(Boolean);
     const name = placeAliases.get(key(parts[0])) || key(parts[0]);
     const town = townOrigins.get(name);
-    const candidates = (town ? [town] : byName.get(name) || []).filter(point => !parts[1] ||
-      [point.district, point.state].some(value => key(value) === key(parts[1])));
+    const candidates = (town ? [town] : byName.get(name) || []).filter(point =>
+      parts.slice(1).every(part => [point.district, point.state].some(value => key(value) === key(part))));
     if (candidates.length !== 1) return null;
     const point = candidates[0];
     return { ...point, label: name === 'hyderabadfv' ? 'Hyderabad' : name === 'madanapalli' ? 'Madanapalle' : point.label || point.name,

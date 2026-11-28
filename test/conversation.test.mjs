@@ -184,7 +184,7 @@ test('Tamil and other unsupported scripts preserve the current question and conf
     return { kind: 'unavailable', rows: [] };
   }, { live: true, resolvePlace: index.resolvePlace });
   await turns(flow, [['Hyderabad', 'crop'], ['கேரட்', 'crop']]);
-  assert.equal(flow.state.issue, 'tamilTranscript');
+  assert.equal(flow.state.issue, 'unsupportedTranscript');
   assert.equal(flow.state.lot.crop, '');
   assert.equal(flow.state.lastAnswer, 'கேரட்');
   await turns(flow, [['गाजर', 'crop']]);
@@ -194,7 +194,7 @@ test('Tamil and other unsupported scripts preserve the current question and conf
   assert.equal(flow.state.lot.quantity, '16');
   assert.equal(flow.state.lot.offer, '19');
   await turns(flow, [['yes, சரி', 'scope']]);
-  assert.equal(flow.state.issue, 'tamilTranscript');
+  assert.equal(flow.state.issue, 'unsupportedTranscript');
   assert.equal(lookups, 0);
   await turns(flow, [['అవునండి', 'unavailable']]);
   assert.equal(lookups, 1);

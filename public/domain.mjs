@@ -80,7 +80,6 @@ export function cleanTranscript(raw) {
 }
 
 export function transcriptIssue(text) {
-  if (/\p{Script=Tamil}/u.test(text)) return 'tamilTranscript';
   if (/(?!(?:\p{Script=Latin}|\p{Script=Telugu}))\p{L}/u.test(text)) return 'unsupportedTranscript';
   return '';
 }

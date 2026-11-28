@@ -148,6 +148,33 @@ test('national place index resolves places outside the original regions and disa
   assert.ok(new Set(mapped.map(point => point[0])).size >= 30);
 });
 
+test('spoken place names accept state-first order and exact gazetteer aliases', async () => {
+  const { findIndiaPlaces } = await import('../india-places.mjs');
+  const expected = await findIndiaPlaces('Visakhapatnam, Andhra Pradesh');
+  assert.equal(expected.length, 1);
+  for (const answer of [
+    'Andhra Pradesh, Visakhapatnam.', 'Andhra Pradesh Visakhapatnam', 'Visakhapatnam Andhra Pradesh',
+    'ఆంధ్ర ప్రదేశ్, విశాఖపట్నం', 'ஆந்திரப் பிரதேசம், விசாகப்பட்டினம்.', 'விசாகப்பட்டினம், Andhra Pradesh',
+  ]) {
+    assert.deepEqual(await findIndiaPlaces(answer), expected, answer);
+  }
+  assert.deepEqual(await findIndiaPlaces('Visakhapatnam, Telangana'), []);
+  assert.deepEqual(await findIndiaPlaces('Andhra Pradesh, Visakhapatnam, Tamil Nadu'), []);
+  assert.deepEqual(await findIndiaPlaces('Andhra Pradesh'), []);
+  assert.equal((await findIndiaPlaces('Annamayya, Madanapalle'))[0]?.district, 'Annamayya');
+
+  const flow = createConversation(undefined, { live: true, resolvePlace: findIndiaPlaces });
+  await flow.answer('தெரியாத ஊர்');
+  assert.equal(flow.state.issue, 'region');
+  await flow.answer('Andhra Pradesh, Visakhapatnam.');
+  assert.equal(flow.state.stage, 'crop');
+  assert.equal(flow.state.issue, '');
+  flow.reset();
+  await flow.answer('ஆந்திரப் பிரதேசம், விசாகப்பட்டினம்.');
+  assert.equal(flow.state.stage, 'crop');
+  assert.equal(flow.state.lastAnswer, 'ஆந்திரப் பிரதேசம், விசாகப்பட்டினம்.');
+});
+
 test('ambiguous towns stay unconfirmed until a district or state identifies one', async () => {
   const places = [
     { label: 'Rampur', district: 'Rampur', state: 'Uttar Pradesh' },

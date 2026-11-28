@@ -97,7 +97,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
       ambiguousPlace: flow.state.placeCandidates.length ? T.ambiguousRegion(
         [...new Set(flow.state.placeCandidates.map(place => [place.district, place.state].filter(Boolean).join(', ')))].slice(0, 3).join('; ')) : T.liveRegionHelp,
       placeUnavailable: T.placeUnavailable,
-      tamilTranscript: T.tamilTranscript, unsupportedTranscript: T.unsupportedTranscript, confirm: T.scopeHelp, reference: T.reference,
+      unsupportedTranscript: T.unsupportedTranscript, confirm: T.scopeHelp, reference: T.reference,
       chooseMarket: T.chooseMarket, unknown: T.unknown,
       offer: T.offerHelp, quantity: T.quantityHelp,
     })[issue] || T.amountHelp;
@@ -139,7 +139,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const T = wording();
     const L = base();
     const { stage, lastAnswer, row, data, radius, issue } = flow.state;
-    const languageHelp = ['tamilTranscript', 'unsupportedTranscript'].includes(issue);
+    const languageHelp = issue === 'unsupportedTranscript';
     const { question, feedback, source, prices, filters, emptyResult, partial, searchSummary } = display();
     const { local, total } = flow.summary();
     const difference = total?.difference;
@@ -168,7 +168,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
         <p class="field-hint">${escape(question)}</p>` : ''}
       <div class="guide-state" ${findingLocation ? 'hidden' : ''}>
         <p id="guide-status" role="status"></p>
-        ${lastAnswer ? `<p class="guide-answer-summary"><strong>${escape(T.heard)}:</strong> ${escape(lastAnswer)}</p>` : ''}
+        ${lastAnswer ? `<p class="guide-answer-summary"><strong>${escape(T.heard)}:</strong> <bdi class="notranslate" translate="no">${escape(lastAnswer)}</bdi></p>` : ''}
       </div>
       <p id="guide-audio-error" class="field-hint" role="status" ${audioMissing ? '' : 'hidden'}>${escape(T.noAudio)}</p>
       ${stage !== 'loading' && !findingLocation ? `<form id="guide-form" class="guide-form"><p id="guide-wispr-hint" class="field-hint">${escape(T.wisprHint)}</p>
