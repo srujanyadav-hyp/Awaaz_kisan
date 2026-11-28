@@ -20,7 +20,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
   const wording = () => guidedStrings[lang()];
   const base = () => strings[lang()];
   const speech = createSpeech(window, {
-    status: value => { phase = value; drawStatus(); },
+    status: value => { if (phase !== value) { phase = value; drawStatus(); } },
     error: value => { mode = value === 'unsupported' ? 'wispr' : 'paused'; message = value; render(); if (mode === 'wispr') focusAnswer(); },
     answer: submit,
   });
@@ -75,6 +75,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const feedback = !issue ? '' : ({
       crop: T.cropHelp, region: T.regionHelp, confirm: T.scopeHelp, reference: T.reference,
       chooseMarket: T.chooseMarket, unknown: T.unknown,
+      offer: T.offerHelp, quantity: T.quantityHelp,
     })[issue] || T.amountHelp;
     const grams = lotGrams(lot);
     const prices = visible.map((market, index) => ({
@@ -83,7 +84,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
       rate: number.format(market.paisePerQuintal / 10000),
       gross: grams === null ? null : estimateMarket(market, grams, '', '', null).gross,
     }));
-    const narration = [source, feedback];
+    const narration = [source];
     for (const price of prices) {
       narration.push([T.option + ' ' + price.index, price.name, price.rate + ' ' + L.ttsRupees + ' ' + L.perKg,
         price.detail.replaceAll(' · ', ', '), price.gross === null ? '' : L.gross + ' ' + speechMoney(price.gross)].filter(Boolean).join(', '));
@@ -150,10 +151,9 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     if (focus) panel.querySelector('#stage-heading').focus({ preventScroll: true });
   }
 
-  function currentQuestion() {
+  function currentQuestion(text = display().narration) {
     if (!active || !mode || mode === 'paused' || flow.state.stage === 'loading') return;
-    audioMissing = false;
-    speech.ask(display().narration, lang() === 'te' ? 'te-IN' : 'en-IN', mode === 'mic', () => {
+    speech.ask(text, lang() === 'te' ? 'te-IN' : 'en-IN', mode === 'mic', () => {
       audioMissing = true;
       const note = panel.querySelector('#guide-audio-error');
       if (note) note.hidden = false;
@@ -187,7 +187,8 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const current = generation;
     speech.stop();
     message = '';
-    audioMissing = false;
+    const previousStage = flow.state.stage;
+    const previousIssue = flow.state.issue;
     processing = true;
     const pending = flow.answer(raw.slice(0, 300));
     if (flow.state.stage === 'loading') render();
@@ -195,8 +196,12 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
       const result = await pending;
       if (current !== generation || !active) return;
       if (result === 'stop') return pause();
-      if (result === 'en' || result === 'te') setLang(result);
-      else { render(); currentQuestion(); }
+      if (result === 'en' || result === 'te') return setLang(result);
+      const { issue, stage } = flow.state;
+      const sameIssue = issue && stage === previousStage && issue === previousIssue;
+      const clarification = issue ? display().feedback : undefined;
+      render();
+      currentQuestion(sameIssue ? '' : clarification);
     } finally {
       if (current === generation) processing = false;
     }

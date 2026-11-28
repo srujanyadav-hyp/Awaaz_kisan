@@ -89,28 +89,39 @@ test('an old price response cannot replace a reset conversation', async () => {
   assert.equal(flow.state.data, null);
 });
 
-test('browser speech waits for the question to end and stops recording before accepting the answer', () => {
+test('browser speech waits for the question, ignores prompt echoes and closes before accepting an answer', async () => {
   const timeline = [];
   let recognizer;
   let utterance;
+  const listening = Promise.withResolvers();
   class Recognition {
     constructor() { recognizer = this; }
-    start() { timeline.push('started'); this.onstart(); }
+    start() { timeline.push('started'); this.onstart(); listening.resolve(); }
     abort() { timeline.push('aborted'); }
   }
   const speech = createSpeech({
     SpeechRecognition: Recognition, SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
     speechSynthesis: { getVoices: () => [{ lang: 'te-IN' }], speak: value => { utterance = value; }, cancel() {} },
   }, { status: value => timeline.push(value), error: error => assert.fail(error), answer: value => timeline.push(value) });
-  speech.ask('ఏ పంట?', 'te-IN', true);
+  const question = 'మీరు ఏ పంట అమ్ముతున్నారు?';
+  speech.ask(question, 'te-IN', true);
   assert.deepEqual(timeline, ['speaking']);
-  assert.equal(utterance.text, 'ఏ పంట?');
+  assert.equal(utterance.text, question);
   utterance.onend();
+  assert.equal(recognizer, undefined);
+  await listening.promise;
   assert.equal(recognizer.lang, 'te-IN');
+  const echo = [{ transcript: question }];
+  echo.isFinal = true;
+  const echoedTurn = recognizer;
+  echoedTurn.onresult({ results: [echo] });
+  echoedTurn.onend();
+  assert.notEqual(recognizer, echoedTurn);
+  assert.ok(!timeline.includes(question));
   const result = [{ transcript: 'వరి' }];
   result.isFinal = true;
   recognizer.onresult({ results: [result] });
-  assert.deepEqual(timeline, ['speaking', 'micReady', 'started', 'listening']);
+  assert.equal(timeline.at(-1), 'listening');
   recognizer.onend();
   assert.equal(timeline.at(-1), 'వరి');
   speech.ask('మళ్లీ చెప్పండి', 'te-IN', true);
@@ -134,4 +145,45 @@ test('recognition denial and missing narration provide independent recovery', ()
   speech.ask('What crop?', 'en-IN', true, () => messages.push('no voice'));
   instance.onend();
   assert.deepEqual(messages, ['no voice', 'micReady', 'denied']);
+});
+
+
+test('natural confirmations and expense replies progress without guessing amounts', async () => {
+  const flow = guide();
+  await turns(flow, [
+    ['example', 'markets'], ['Punganur', 'marketCheck'],
+    ["yes, that's right", 'localCosts'], ['The total is zero rupees', 'transport'],
+    ['it costs one thousand rupees', 'selling'], ['200 or 300 rupees', 'selling'],
+    ["that's two hundred rupees", 'result'],
+  ]);
+  assert.equal(flow.summary().total.net, 630000);
+  await turns(flow, [
+    ['change offer', 'offer'], ["it's thirteen per kilo", 'confirmChange'],
+    ['అవును, సరే', 'result'],
+  ]);
+  assert.equal(flow.summary().total.difference, -20000);
+  assert.equal(await flow.answer('repeat that'), 'repeat');
+});
+
+test('a final microphone result advances once even when the browser omits the end event', async () => {
+  let engine;
+  const received = Promise.withResolvers();
+  const timeline = [];
+  class Recognition {
+    constructor() { engine = this; }
+    start() { this.onstart(); }
+    stop() { timeline.push('stopping'); }
+    abort() { timeline.push('closed'); }
+  }
+  const speech = createSpeech({ SpeechRecognition: Recognition }, {
+    status() {}, error: value => assert.fail(value),
+    answer(value) { timeline.push(value); received.resolve(); },
+  });
+  speech.ask('', 'en-IN', true);
+  const result = [{ transcript: 'tomato' }];
+  result.isFinal = true;
+  engine.onresult({ results: [result] });
+  await received.promise;
+  engine.onend();
+  assert.deepEqual(timeline, ['stopping', 'closed', 'tomato']);
 });

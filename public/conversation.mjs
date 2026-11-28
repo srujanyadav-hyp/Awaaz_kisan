@@ -2,11 +2,12 @@ import { calculateLocal, discoveryGroups, estimateMarket, fixed, interpretTransc
   lotGrams, normalizeSpeech, parseTranscript, sample, validateLot } from './domain.mjs';
 
 const expenseKeys = ['localCosts', 'transport', 'selling'];
-const yes = /^(?:(?:yes|yeah|correct|confirm|okay|ok|that's right)(?: please)?|అవును|సరే|నిజమే)$/u;
-const no = /^(?:no(?: thanks)?|incorrect|కాదు|లేదు)$/u;
+const yes = /^(?:(?:yes|yeah|yep|correct|confirm|okay|ok)(?:[,\s]+(?:please|correct|go ahead|it does|that(?:['’]s| is) (?:right|correct)))?|that(?:['’]s| is) (?:right|correct)|it does|అవును(?:[,\s]+(?:సరే|నిజమే|సరిపోతుంది))?|సరే|నిజమే|సరిపోతుంది)$/u;
+const no = /^(?:no(?:[,\s]+(?:thanks|it doesn['’]t|that(?:['’]s| is) wrong))?|incorrect|కాదు|లేదు|సరిపోదు)$/u;
 const skip = /^(?:skip(?: it)?|no offer|no|తెలియదు|వద్దు|దాటవేయండి|లేదు)$/u;
 const zero = /^(?:none|no (?:costs?|fees?|expenses?)|no|nil|లేదు|ఖర్చు లేదు|ఏమీ లేదు)$/u;
 const clean = text => normalizeSpeech(text).replace(/^[\s.,!?]+|[\s.,!?]+$/gu, '');
+const answerPrefix = /^(?:(?:it|that) (?:is|costs?)|(?:it|that)['’]s|(?:about|around)|(?:the )?(?:total|cost|price) is)\s+/u;
 const plain = text => clean(text).replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 const ordinal = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, మొదటిది: 1, రెండవది: 2, మూడవది: 3 };
 const editCommand = /^(?:change|correct|edit) (?:my |the )?(crop|place|location|weight|quantity|offer|local costs|transport|selling costs)$|^(పంట|ప్రాంతం|బరువు|ధర|స్థానిక ఖర్చు|రవాణా ఖర్చు|అమ్మకం ఖర్చు) మార్చండి$/u;
@@ -30,14 +31,14 @@ export async function fetchPriceData(crop, region, source, signal) {
 
 function moneyAnswer(text) {
   if (zero.test(text)) return '0';
-  const match = /^(?:(?:₹|rs\.?|inr|రూ\.?)\s*)?(\d+(?:\.\d+)?|\.\d+)(?:\s*(?:rupees?|bucks|రూపాయలు|రూపాయల|రూ\.?))?$/u.exec(text);
+  const match = /^(?:(?:₹|rs\.?|inr|రూ\.?)\s*)?(\d+(?:\.\d+)?|\.\d+)(?:\s*(?:rupees?|bucks|రూపాయలు|రూపాయల|రూ\.?))?$/u.exec(text.replace(answerPrefix, ''));
   return match && fixed(match[1], 2, 100000000) !== null ? match[1] : null;
 }
 
 function offerAnswer(text, parsed) {
   if (parsed.issues.offer || /(?:^|\s)(?:[-−]|negative\b|minus\b|మైనస్)/u.test(text)) return null;
   if (parsed.lot.offer) return [parsed.lot.offer, parsed.lot.offerUnit];
-  const offer = parseTranscript('offered ' + text);
+  const offer = parseTranscript('offered ' + text.replace(answerPrefix, ''));
   if (offer.offer) return [offer.offer, offer.offerUnit];
   return null;
 }
@@ -148,7 +149,7 @@ export function createConversation(load = fetchPriceData) {
     if (/^(?:stop(?: listening)?|pause|ఆపు|ఆపండి)$/u.test(text)) return 'stop';
     if (/^(?:english|switch to english|ఇంగ్లీష్|ఆంగ్లం)$/u.test(text)) return 'en';
     if (/^(?:telugu|switch to telugu|తెలుగు)$/u.test(text)) return 'te';
-    if (/^(?:repeat(?: that)?|say it again|మళ్లీ చెప్పండి|మళ్ళీ చెప్పండి)$/u.test(text)) return '';
+    if (/^(?:repeat(?: that)?|say it again|మళ్లీ చెప్పండి|మళ్ళీ చెప్పండి)$/u.test(text)) return 'repeat';
     if (/^(?:start over|new sale|కొత్త అమ్మకం|మళ్లీ మొదలు)$/u.test(text)) return reset();
     if (/^(?:try (?:the )?(?:fictional )?example|(?:fictional )?example|ఊహాత్మక ఉదాహరణ|ఉదాహరణ)$/u.test(text)) {
       reset();
@@ -168,8 +169,8 @@ export function createConversation(load = fetchPriceData) {
       if (validateLot(next).offer) next.offer = '';
       if (validateLot(next).quantity) next.quantity = '';
       state.lot = next;
-      state.issue = parsed.issues[stage] || (!parsed.lot[stage] ? stage : '');
       state.stage = !next.crop ? 'crop' : !next.region ? 'region' : 'scope';
+      if (state.stage === stage) state.issue = stage;
       return '';
     }
     if (stage === 'scope') {
@@ -177,7 +178,7 @@ export function createConversation(load = fetchPriceData) {
       if (/^(?:change (?:place|location)|ప్రాంతం మార్చండి)$/u.test(text)) { state.lot.region = ''; state.stage = 'region'; return ''; }
       if (yes.test(text)) return prices();
       if (no.test(text)) { state.lot = empty(); state.stage = 'crop'; return ''; }
-      if (parsed.lot.crop || parsed.lot.region) {
+      if ((parsed.lot.crop && parsed.lot.crop !== lot.crop) || (parsed.lot.region && parsed.lot.region !== lot.region)) {
         apply({ ...(parsed.lot.crop ? { crop: parsed.lot.crop } : {}), ...(parsed.lot.region ? { region: parsed.lot.region } : {}) });
         return '';
       }
