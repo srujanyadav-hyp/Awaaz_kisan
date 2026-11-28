@@ -82,7 +82,7 @@ function header() {
     <div class="nav-actions">
       ${action(L.dataShort, 'data', 'sheet', 'text-btn data-short')}
       <div class="language" role="group" aria-label="${e(L.lang)}">
-        <button type="button" lang="en" data-action="en" aria-pressed="${lang === 'en'}">EN</button>
+        <button type="button" lang="en" aria-label="English" data-action="en" aria-pressed="${lang === 'en'}">EN</button>
         <button type="button" lang="te" data-action="te" aria-pressed="${lang === 'te'}">తెలుగు</button>
       </div>
     </div>
@@ -405,7 +405,7 @@ function draw() {
 
 function setLang(next) {
   if (lang === next) {
-    if (guide.active) guide.languageChanged();
+    if (guide.active) guide.languageChanged(false);
     return;
   }
   stopVoice();
@@ -414,7 +414,7 @@ function setLang(next) {
   L = strings[lang];
   try { localStorage.setItem('awaaz-language', next); } catch { /* Storage is optional. */ }
   draw();
-  if (guide.active) guide.languageChanged();
+  if (guide.active) guide.languageChanged(true);
   else document.querySelector('[data-action="' + next + '"]').focus({ preventScroll: true });
 }
 
@@ -830,9 +830,9 @@ document.addEventListener('click', event => {
     case 'data': case 'flow': return showDialog(link.dataset.action);
     case 'close': return by('dialog').close();
     case 'top': event.preventDefault(); return window.scrollTo({ top: 0 });
-    case 'guide-start': case 'guide-mic': case 'guide-wispr': case 'guide-tour': case 'manual':
+    case 'guide-start': case 'guide-mic': case 'guide-wispr': case 'guide-tour': case 'guide-text': case 'manual':
       stopVoice();
-      guide.start(link.dataset.action === 'manual' ? 'text' : link.dataset.action === 'guide-wispr' ? 'wispr' : 'mic',
+      guide.start(['manual', 'guide-text'].includes(link.dataset.action) ? 'text' : link.dataset.action === 'guide-wispr' ? 'wispr' : 'mic',
         link.dataset.action === 'guide-tour');
       drawStage();
       return by('workspace').scrollIntoView({ block: 'start', behavior: 'instant' });

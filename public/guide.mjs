@@ -1,5 +1,5 @@
 import { createConversation } from './conversation.mjs';
-import { createSpeech } from './speech.mjs';
+import { createSpeech, speechLocale } from './speech.mjs';
 import { crops, estimateMarket, lotGrams, regions } from './domain.mjs';
 import { fetchLocationIndex, fetchNearbyPrices, requestDeviceLocation, searchIndiaPlaces } from './nearby.mjs';
 import { guidedStrings, strings } from './strings.mjs';
@@ -26,7 +26,12 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
   const base = () => strings[lang()];
   const speech = createSpeech(window, {
     status: value => { if (phase !== value) { phase = value; drawStatus(); } },
-    error: value => { mode = value === 'unsupported' ? 'wispr' : 'paused'; message = value; render(); if (mode === 'wispr') focusAnswer(); },
+    error: value => {
+      mode = value === 'unsupported' ? 'text' : 'paused';
+      message = value;
+      render();
+      focusAnswer();
+    },
     answer: submit,
   });
 
@@ -118,7 +123,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const target = panel.querySelector('#guide-status');
     if (!target) return;
     const T = wording();
-    const value = mode === 'paused' ? 'paused' : phase;
+    const value = mode === 'paused' ? 'paused' : mode === 'text' ? 'waiting' : phase;
     target.dataset.phase = value;
     target.textContent = T[value] || T.waiting;
   }
@@ -169,6 +174,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
          <button class="button outline" type="submit">${escape(T.answer)}</button></div></form>` : ''}
       <div class="guide-actions">${mode === 'mic' && !findingLocation ? action(T.stop, 'guide-stop', 'stop', 'button outline') : ''}
         ${mode === 'paused' && speech.supported ? action(T.resume, 'guide-mic', 'mic', 'button solid') : ''}
+        ${mode === 'paused' ? action(T.typeAnswer, 'guide-text', '', 'text-btn') : ''}
         ${tour ? action(T.tourManual, 'example', '', 'text-btn') : ''}
         ${mode !== 'wispr' ? action(T.wispr, 'guide-wispr', '', 'text-btn') : speech.supported ? action(T.useMic, 'guide-mic', 'mic', 'text-btn') : ''}
       </div>
@@ -184,7 +190,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
       focusAnswer();
       return;
     }
-    speech.ask(text, lang() === 'te' ? 'te-IN' : 'en-IN', mode === 'mic', () => {
+    speech.ask(text, speechLocale(lang()), mode === 'mic', () => {
       audioMissing = true;
       const note = panel.querySelector('#guide-audio-error');
       if (note) note.hidden = false;
@@ -208,7 +214,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     }
     speech.stop();
     message = nextMode === 'mic' && !speech.supported ? 'unsupported' : '';
-    mode = message ? 'wispr' : nextMode;
+    mode = message ? 'text' : nextMode;
     audioMissing = false;
     phase = 'waiting';
     if (!opening) {
@@ -301,7 +307,15 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
   return {
     get active() { return active; },
     start, pause, skipLocation, changeRadius,
-    languageChanged() { render(); currentQuestion(); },
+    languageChanged(changed) {
+      if (changed && speech.supported && (mode === 'wispr' || message === 'languageUnavailable')) {
+        mode = 'mic';
+        message = '';
+      }
+      audioMissing = false;
+      render();
+      currentQuestion();
+    },
     close() {
       active = false;
       processing = false;

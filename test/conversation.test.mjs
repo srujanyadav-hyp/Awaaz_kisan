@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createConversation } from '../public/conversation.mjs';
 import { createSpeech } from '../public/speech.mjs';
+import { createGuide } from '../public/guide.mjs';
 import { demoData } from '../public/domain.mjs';
 import { createPriceProvider } from '../agmarknet.mjs';
 
@@ -251,4 +252,74 @@ test('natural Telugu amounts finish the same comparison as English', async () =>
   ]);
   assert.equal(flow.summary().local.net, 400000);
   assert.equal(flow.summary().total.net, 630000);
+});
+
+
+test('the website language selector takes over listening from external dictation and keeps the current sale', async t => {
+  const previousWindow = globalThis.window;
+  const previousDocument = globalThis.document;
+  t.after(() => {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  });
+  const recognition = [];
+  class Recognition {
+    start() { recognition.push(this); this.onstart(); }
+    abort() { this.closed = true; }
+  }
+  globalThis.window = { SpeechRecognition: Recognition };
+  globalThis.document = { addEventListener() {} };
+  t.mock.method(globalThis, 'fetch', async path => Response.json(path.includes('/api/places') ?
+    [{ label: 'Hyderabad', latitude: 17.4, longitude: 78.5, approximate: true }] : []));
+  const handlers = new Map();
+  const element = { dataset: {}, focus() {} };
+  const panel = { innerHTML: '', querySelector: () => element, addEventListener: (type, handler) => handlers.set(type, handler) };
+  let language = 'en';
+  const guide = createGuide({ panel, getLang: () => language, setLang: () => {}, icon: () => '', action: () => '' });
+  t.after(() => guide.close());
+
+  await guide.start('wispr');
+  assert.match(panel.innerHTML, /Which town or village/u);
+  assert.equal(recognition.length, 0);
+  handlers.get('input')({ inputType: 'insertFromPaste', target: { id: 'guide-answer', value: 'Hyderabad' } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(panel.innerHTML, /What crop are you selling/u);
+
+  language = 'te';
+  guide.languageChanged(true);
+  assert.equal(recognition.at(-1).lang, 'te-IN');
+  assert.match(panel.innerHTML, /ఏ పంట/u);
+  assert.doesNotMatch(panel.innerHTML, /id="guide-answer"/u);
+  const result = [{ transcript: 'క్యారెట్' }];
+  result.isFinal = true;
+  recognition.at(-1).onresult({ results: [result] });
+  recognition.at(-1).onend();
+  await new Promise(resolve => setImmediate(resolve));
+
+  const teluguTurn = recognition.at(-1);
+  language = 'en';
+  guide.languageChanged(true);
+  assert.ok(teluguTurn.closed);
+  assert.equal(recognition.at(-1).lang, 'en-IN');
+  assert.match(panel.innerHTML, /Check prices for Carrot near Hyderabad/u);
+  guide.pause();
+  const before = recognition.length;
+  language = 'te';
+  guide.languageChanged(true);
+  assert.equal(recognition.length, before);
+});
+
+test('speech recognition reports when the selected language is unavailable', () => {
+  const errors = [];
+  class Recognition {
+    start() { this.onerror({ error: 'language-not-supported' }); }
+    abort() {}
+  }
+  const speech = createSpeech({ SpeechRecognition: Recognition }, {
+    status() {}, error: error => errors.push(error), answer() { assert.fail('Unexpected answer'); },
+  });
+  speech.ask('', 'te-IN', true);
+  assert.deepEqual(errors, ['languageUnavailable']);
 });

@@ -1,3 +1,5 @@
+export const speechLocale = language => language === 'te' ? 'te-IN' : 'en-IN';
+
 const words = text => text.normalize('NFKC').toLowerCase()
   .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 
@@ -82,7 +84,8 @@ export function createSpeech(host, { status, error, answer }) {
       const failure = event.error;
       if (recognition !== engine || failure === 'no-speech' || transcript) return;
       stop();
-      error(['not-allowed', 'service-not-allowed'].includes(failure) ? 'denied' : 'micError');
+      const issues = { 'not-allowed': 'denied', 'service-not-allowed': 'denied', 'language-not-supported': 'languageUnavailable' };
+      error(issues[failure] || 'micError');
     };
     engine.onend = () => finish();
     status('micReady');
