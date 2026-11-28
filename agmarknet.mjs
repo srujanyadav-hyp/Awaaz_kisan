@@ -22,6 +22,7 @@ export function reportDate(value) {
 }
 
 export function officialRows(records, region, crop, provenance = {}) {
+  if (crops[crop].priceUnit !== 'Quintal') return [];
   const area = typeof region === 'string' ? regions[region] : region;
   const districts = area.districts && new Set(area.districts.map(canonical));
   const unique = new Map();
@@ -95,6 +96,7 @@ export function createPriceProvider({ key, request = fetch, ttl = 5 * 60 * 1000,
       if (!archiveRows.length) return unavailable('no-records');
       return { kind: 'snapshot', rows: archiveRows, source: snapshot.source };
     }
+    if (crops[crop].priceUnit !== 'Quintal') return unavailable('unverified-price-unit');
     if (!apiKey) return unavailable('not-configured');
     const area = typeof region === 'string' ? regions[region] : region;
     const cacheKey = area.state + '/' + crop;

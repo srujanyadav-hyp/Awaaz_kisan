@@ -202,7 +202,7 @@ test('dictated carrots open a real lookup and crop feedback distinguishes missin
     requested.push({ crop, origin: origin.label, source });
     return { kind: 'unavailable', reason: 'no-records', rows: [] };
   }, { live: true, resolvePlace: index.resolvePlace });
-  await turns(flow, [['Hyderabad', 'crop'], ['dragon fruit', 'crop']]);
+  await turns(flow, [['Hyderabad', 'crop'], ['unlisted crop name', 'crop']]);
   assert.equal(flow.state.issue, 'unrecognizedCrop');
   await turns(flow, [['carrot and onion', 'crop']]);
   assert.equal(flow.state.issue, 'multipleCrops');

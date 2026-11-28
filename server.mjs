@@ -5,13 +5,14 @@ import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { crops, regions } from './public/domain.mjs';
 import { nearbyStates } from './public/nearby.mjs';
+import { findIndiaPlaces } from './india-places.mjs';
 import { createPriceProvider } from './agmarknet.mjs';
 
 const publicDir = fileURLToPath(new URL('./public/', import.meta.url));
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']], ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/app.mjs', ['app.mjs', 'text/javascript; charset=utf-8']], ['/strings.mjs', ['strings.mjs', 'text/javascript; charset=utf-8']],
-  ...['domain', 'guide', 'conversation', 'speech', 'nearby'].map(name => [
+  ...['domain', 'guide', 'conversation', 'speech', 'nearby', 'commodity-catalog', 'crop-names'].map(name => [
     '/' + name + '.mjs', [name + '.mjs', 'text/javascript; charset=utf-8'],
   ]),
   ['/assets/mark.svg', ['assets/mark.svg', 'image/svg+xml']],
@@ -46,6 +47,11 @@ export function createServer({ key = process.env.DATA_GOV_IN_API_KEY, provider =
       if (url.pathname === '/market-locations.json') {
         const file = new URL('./data/market-locations.json', import.meta.url);
         return send(200, 'application/json; charset=utf-8', await readFile(file), 'public, max-age=86400');
+      }
+      if (url.pathname === '/api/places') {
+        const query = url.searchParams.get('q')?.trim();
+        if (!query || query.length > 120) return json(400, { error: 'Enter a place name' });
+        return json(200, await findIndiaPlaces(query));
       }
       if (url.pathname === '/api/prices') {
         const region = url.searchParams.get('region');

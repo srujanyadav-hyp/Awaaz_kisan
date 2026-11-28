@@ -37,7 +37,7 @@ test('ambiguous crop, location, quantity and offer stay unconfirmed', () => {
   assert.equal(parseTranscript('100–200 kg of tomatoes. ₹18–20 per kg.').quantity, '');
   assert.equal(parseTranscript('Tomato ₹15/kg.').quantity, '');
   assert.equal(parseTranscript('Tomato, I spent ₹500 on transport.').offer, '');
-  assert.equal(parseTranscript('I have 80 kg of mangoes in Guntur.').crop, '');
+  assert.equal(parseTranscript('I have 80 kg of mangoes in Guntur.').crop, 'crop-20');
 });
 
 test('reopening a transcript keeps manual corrections and only applies newly described details', () => {
@@ -125,7 +125,7 @@ test('price-only, weight-only, Telugu speech and Romanized crop aliases', () => 
 test('ambiguity, unknown crop, unsupported bag weights and invalid speech values', () => {
   assert.equal(interpretTranscript('Tomato in Hyderabad or Warangal').issues.region, 'ambiguous');
   assert.equal(interpretTranscript('Three bags of onions near Hyderabad.').issues.quantity, 'unsupportedWeight');
-  assert.equal(parseTranscript('Mango in Hyderabad').crop, '');
+  assert.equal(parseTranscript('Unlisted crop name in Hyderabad').crop, '');
   assert.equal(parseTranscript('').quantity, '');
   assert.equal(parseTranscript('I have minus 500 kilos of onions').quantity, '');
   assert.equal(lotGrams(parseTranscript('I have 999999 tonnes of onions')), null);
@@ -167,4 +167,15 @@ test('discovery keeps the latest row for each mandi and separates dates and clas
   assert.equal(groups.flatMap(group => group.rows).length, 6);
   assert.equal(groups.some(group => group.date === old.date), false);
   assert.equal(indiaDate(new Date('2026-11-27T19:00:00Z')), '2026-11-28');
+});
+
+test('national crop names and Telugu aliases identify whole crops separately from processed products', () => {
+  assert.equal(parseTranscript('I have 80 kg of dragon fruit').crop, 'crop-424');
+  assert.equal(parseTranscript('మామిడికాయలు అమ్మాలి').crop, 'crop-20');
+  assert.equal(parseTranscript('కందులు').crop, 'crop-45');
+  assert.equal(parseTranscript('కందిపప్పు').crop, 'crop-214');
+  assert.equal(parseTranscript('వేపుడు కాదు, whole red gram').crop, 'crop-45');
+  assert.equal(parseTranscript('cotton seed').crop, 'crop-84');
+  assert.equal(parseTranscript('wheat atta').crop, 'crop-240');
+  assert.equal(interpretTranscript('నువ్వులు and wheat').issues.crop, 'ambiguous');
 });

@@ -92,3 +92,13 @@ The location import kept 1,204 mandi points across seven states. It rejects poin
 
 
 All 38 automated tests passed. Chrome checks used simulated location permission and speech events with the real price server. The denied path asked for a town first, the granted path went straight to crop, the 50 km spoken filter updated the results, and the practice tour opened without requesting location. Real GPS and microphone recognition on a phone remain device checks.
+
+## National crop and place search
+
+The AGMARKNET master retrieved on **28 November 2026** contained **609 distinct commodity IDs**. The guide recognizes those entries. **568** have a quintal price unit in the master and use the existing weight-based comparison. The other 41 entries are recognized and receive a unit-specific explanation. The supplied master contained zero Telugu-script labels. The app provides curated Telugu names for **93** commodities and explicit aliases for common Romanized names, with separate identities for raw and processed produce. [AGMARKNET master](https://api.agmarknet.gov.in/v1/commodities?page_size=500) · [Telangana crop glossary](https://des.telangana.gov.in/publications/Agricultural_at_glance_2015-16.pdf)
+
+The place index compiled **549,860** current populated or administrative places from GeoNames and kept alternate place names. The mandi index now has **2,699** locations across **34** states and union territories from the Bhuvan extract after removing conflicting points. The app asks for the district or state for ambiguous names and uses town points for approximate distances. The two import datasets were checked by SHA-256. GeoNames India archive: `b6c670d896abe85fa2ad1b4f0b0042593d12a6a8263d099859f7d5a482861f99`. AGMARKNET master: `2b029bf2390319aa5d573e8b85555df574c16cae19a267fc4d1b2514e9a52b07`. [GeoNames India](https://download.geonames.org/export/dump/IN.zip) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Bhuvan mandi extract](https://github.com/ramSeraph/indian_facilities/releases/tag/agriculture)
+
+Live checks on 28 November found 1 mapped onion report near Lasalgaon, 2 wheat reports near Lucknow, 2 potato reports near Kolkata, and 4 carrot reports near Hyderabad. Agartala turmeric and Amritsar wheat had no mapped reports in the checked radius. Headless Chrome with simulated dictation verified the duplicate-place prompt, Lucknow results, and recognition of `పసుపు` in the English interface followed by the named no-report message for Agartala. Reading aloud and microphone quality still depend on the user’s device.
+
+The full automated suite passed 42 tests. The Dockerfile includes the place index and server module. Its container build was not executed because Docker is unavailable in the test environment.

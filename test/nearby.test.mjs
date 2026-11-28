@@ -90,3 +90,37 @@ test('production location catalogue maps key prototype towns using published coo
   const punganur = published.resolvePlace('Punganur');
   assert.ok(distanceKm(madanapalle, punganur) > 20 && distanceKm(madanapalle, punganur) < 30);
 });
+
+test('national place index resolves places outside the original regions and disambiguates by district', async () => {
+  const { findIndiaPlaces } = await import('../india-places.mjs');
+  for (const [name, state] of [['Lasalgaon', 'Maharashtra'], ['Lucknow', 'Uttar Pradesh'], ['Amritsar', 'Punjab'],
+    ['Agartala', 'Tripura'], ['Kolkata', 'West Bengal'], ['హైదరాబాద్', 'Telangana']]) {
+    const matches = await findIndiaPlaces(name);
+    assert.equal(matches.length, 1, name);
+    assert.equal(matches[0].state, state, name);
+    assert.ok(matches[0].approximate, name);
+  }
+  assert.equal((await findIndiaPlaces('Rampur')).length > 1, true);
+  assert.equal((await findIndiaPlaces('Rampur, Rampur, Uttar Pradesh')).length, 1);
+  assert.deepEqual(await findIndiaPlaces('Nonexistent Town Zzz'), []);
+  const mapped = JSON.parse(readFileSync(new URL('../data/market-locations.json', import.meta.url)));
+  assert.ok(new Set(mapped.map(point => point[0])).size >= 30);
+});
+
+test('ambiguous towns stay unconfirmed until a district or state identifies one', async () => {
+  const places = [
+    { label: 'Rampur', district: 'Rampur', state: 'Uttar Pradesh' },
+    { label: 'Rampur', district: 'Deoria', state: 'Uttar Pradesh' },
+    { label: 'Rampur', district: 'Sambalpur', state: 'Odisha' },
+  ];
+  const flow = createConversation(async () => ({ kind: 'unavailable', rows: [] }),
+    { live: true, resolvePlace: () => places });
+  await flow.answer('Rampur');
+  assert.equal(flow.state.issue, 'ambiguousPlace');
+  await flow.answer('Uttar Pradesh');
+  assert.equal(flow.state.placeCandidates.length, 2);
+  assert.equal(flow.state.stage, 'region');
+  await flow.answer('Rampur district');
+  assert.equal(flow.state.stage, 'crop');
+  assert.equal(flow.state.origin.district, 'Rampur');
+});

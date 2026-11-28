@@ -1,6 +1,6 @@
 FROM node:24-alpine
 WORKDIR /app
-COPY --chown=node:node package.json server.mjs agmarknet.mjs ./
+COPY --chown=node:node package.json server.mjs agmarknet.mjs india-places.mjs ./
 COPY --chown=node:node public ./public
 COPY --chown=node:node data ./data
 COPY --chown=node:node licenses ./licenses

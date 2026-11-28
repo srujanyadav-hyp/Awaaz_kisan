@@ -1,4 +1,4 @@
-import { crops, regions, sample, snapshotURL, officialSource, parseTranscript, interpretUpdate, validateLot, calculateLocal, estimateMarket, fixed, discoveryGroups, indiaDate, lotGrams, units } from './domain.mjs';
+import { crops, regions, sample, officialSource, parseTranscript, interpretUpdate, validateLot, calculateLocal, estimateMarket, fixed, discoveryGroups, indiaDate, lotGrams, units } from './domain.mjs';
 import { guidedStrings, strings } from './strings.mjs';
 import { createGuide } from './guide.mjs';
 
@@ -148,7 +148,7 @@ function detailEditor() {
   if (field === 'crop' || field === 'region') {
     const isCrop = field === 'crop';
     return `<div id="tile-editor" class="editor"><h2 id="editor-title">${e(isCrop ? L.chooseCrop : L.chooseRegion)}</h2>
-      <div class="choice-grid" role="group" aria-labelledby="editor-title">${Object.entries(isCrop ? crops : regions).map(([key, value]) =>
+      <div class="choice-grid" role="group" aria-labelledby="editor-title">${Object.entries(isCrop ? crops : regions).filter(([key]) => !isCrop || priceSource !== 'demo' || ['tomato', 'onion', 'chilli'].includes(key)).map(([key, value]) =>
         `<button type="button" class="choice" data-action="pick" data-value="${key}" aria-pressed="${lot[field] === key}">
           ${isCrop ? cropImage(key) : icon('pin')}<span>${e(value[lang])}</span></button>`).join('')}</div>
       ${error ? errorText('editor-error', error) : ''}</div>`;
@@ -428,7 +428,8 @@ function showDialog(type) {
     <button type="button" class="icon-button" data-action="close" aria-label="${e(L.close)}" autofocus>${icon('close')}</button></div>
     ${blocks.map(text => `<p>${e(text)}</p>`).join('')}
     <a class="dialog-link" href="${link}" target="_blank" rel="noopener noreferrer">${e(data ? L.officialCatalog : L.flowHelp)}</a>
-    ${data ? `<a class="dialog-link" href="${snapshotURL}" target="_blank" rel="noopener noreferrer">${e(L.rawExport)}</a>` : ''}`;
+    ${data ? `<a class="dialog-link" href="https://www.geonames.org/export/" target="_blank" rel="noopener noreferrer">GeoNames · CC BY 4.0</a>
+      <a class="dialog-link" href="https://github.com/ramSeraph/indian_facilities/releases/tag/agriculture" target="_blank" rel="noopener noreferrer">Bhuvan / NRSC · DataMeet</a>` : ''}`;
   by('dialog').showModal();
 }
 

@@ -1,7 +1,7 @@
 import { createConversation } from './conversation.mjs';
 import { createSpeech } from './speech.mjs';
 import { crops, estimateMarket, lotGrams, regions } from './domain.mjs';
-import { fetchLocationIndex, fetchNearbyPrices, requestDeviceLocation } from './nearby.mjs';
+import { fetchLocationIndex, fetchNearbyPrices, requestDeviceLocation, searchIndiaPlaces } from './nearby.mjs';
 import { guidedStrings, strings } from './strings.mjs';
 
 const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 4 });
@@ -68,7 +68,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const question = findingLocation ? T.findingLocation : ({
       scope: () => T.scope(crops[lot.crop][lang()], tour ? regions[lot.region][lang()] : placeName(origin)),
       region: () => T.askLocation,
-      unavailable: () => tour ? T.tourUnavailable : T.nearbyUnavailable(data?.reason, radius),
+      unavailable: () => tour ? T.tourUnavailable : T.nearbyUnavailable(data?.reason, radius, crops[lot.crop][lang()]),
       markets: () => T.markets(list.length > 3) + (tour ? '' : ' ' + T.radiusVoice),
       marketChoice: () => T.marketChoice(list.length > 3),
       marketCheck: () => T.marketCheck(marketName(row), row.variety, row.grade),
@@ -85,7 +85,10 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
       },
     })[stage]?.() ?? T[stage];
     const feedback = !issue ? '' : ({
-      unrecognizedCrop: tour ? T.cropHelp : T.unrecognizedCrop, multipleCrops: T.multipleCrops, region: T.liveRegionHelp, confirm: T.scopeHelp, reference: T.reference,
+      unrecognizedCrop: tour ? T.cropHelp : T.unrecognizedCrop, multipleCrops: T.multipleCrops, region: T.liveRegionHelp,
+      ambiguousPlace: flow.state.placeCandidates.length ? T.ambiguousRegion(
+        [...new Set(flow.state.placeCandidates.map(place => [place.district, place.state].filter(Boolean).join(', ')))].slice(0, 3).join('; ')) : T.liveRegionHelp,
+      placeUnavailable: T.placeUnavailable, confirm: T.scopeHelp, reference: T.reference,
       chooseMarket: T.chooseMarket, unknown: T.unknown,
       offer: T.offerHelp, quantity: T.quantityHelp,
     })[issue] || T.amountHelp;
@@ -194,7 +197,10 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
       flow = tour ? createConversation() : createConversation(
         (crop, origin, _source, signal) => index ? fetchNearbyPrices(crop, origin, index, signal) :
           { kind: 'unavailable', reason: 'location-unavailable', rows: [] },
-        { live: true, resolvePlace: text => index?.resolvePlace(text) },
+        { live: true, resolvePlace: async text => {
+          const matches = await searchIndiaPlaces(text);
+          return matches.length ? matches : index?.resolvePlace(text);
+        } },
       );
     }
     speech.stop();

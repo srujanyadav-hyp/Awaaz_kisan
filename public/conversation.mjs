@@ -63,7 +63,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     pendingRequest?.abort();
     pendingRequest = null;
     state = { stage: live ? 'region' : 'crop', lot: empty(), source: live ? 'government' : 'demo',
-      origin: null, radius: 100, data: null, options: [], candidates: [],
+      origin: null, radius: 100, data: null, options: [], candidates: [], placeCandidates: [],
       row: null, proposal: null, editing: '', offerSkipped: false, costMemory: new Map(), localCost: null,
       page: 0, issue: '', lastAnswer: '' };
   }
@@ -72,6 +72,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
   function setOrigin(origin) {
     if (state.stage !== 'region' || !origin) return;
     state.origin = origin;
+    state.placeCandidates = [];
     state.stage = state.lot.crop ? 'scope' : 'crop';
   }
 
@@ -180,6 +181,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     if (!live && /^(?:try (?:the )?(?:fictional )?example|(?:fictional )?example|ఊహాత్మక ఉదాహరణ|ఉదాహరణ)$/u.test(text)) return startTour();
     if (live && /^(?:change (?:my )?(?:place|location|town)|ప్రాంతం మార్చండి)$/u.test(text)) {
       state.origin = null;
+      state.placeCandidates = [];
       state.data = null;
       state.options = [];
       state.row = null;
@@ -196,8 +198,29 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     const parsed = interpretTranscript(raw);
     const cropIssue = parsed.issues.crop ? 'multipleCrops' : 'unrecognizedCrop';
     if (live && stage === 'region') {
-      const origin = resolvePlace(raw);
-      if (origin) setOrigin(origin);
+      const current = state;
+      const qualifier = value => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/gu, '')
+        .replace(/^(?:district|state)\s+|\s+(?:district|state|జిల్లా|రాష్ట్రం)$/gu, '').trim();
+      const clarified = state.placeCandidates.filter(place =>
+        [place.district, place.state].some(name => qualifier(name) === qualifier(text)));
+      if (clarified.length === 1) return setOrigin(clarified[0]);
+      if (clarified.length > 1) {
+        state.placeCandidates = clarified;
+        state.issue = 'ambiguousPlace';
+        return '';
+      }
+      let found;
+      try { found = await resolvePlace(raw); }
+      catch {
+        if (state === current) state.issue = 'placeUnavailable';
+        return '';
+      }
+      if (state !== current) return '';
+      if (Array.isArray(found)) {
+        if (found.length === 1) return setOrigin(found[0]);
+        state.placeCandidates = found;
+        state.issue = found.length ? 'ambiguousPlace' : 'region';
+      } else if (found) setOrigin(found);
       else state.issue = 'region';
       return '';
     }

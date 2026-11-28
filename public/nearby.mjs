@@ -1,4 +1,11 @@
-export const nearbyStates = ['Andhra Pradesh', 'Telangana', 'Karnataka', 'Tamil Nadu', 'Maharashtra', 'Odisha', 'Chhattisgarh'];
+export const nearbyStates = [
+  'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chandigarh', 'Chattisgarh',
+  'Dadra and Nagar Haveli', 'Daman and Diu', 'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh',
+  'Jammu and Kashmir', 'Jharkhand', 'Karnataka', 'Kerala', 'Madhya Pradesh', 'Maharashtra',
+  'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'NCT of Delhi', 'Odisha', 'Puducherry',
+  'Punjab', 'Rajasthan', 'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh',
+  'Uttrakhand', 'West Bengal',
+];
 
 const placeAliases = new Map([
   ['madanapalle', 'madanapalli'], ['మదనపల్లె', 'madanapalli'], ['మదనపల్లి', 'madanapalli'],
@@ -93,6 +100,12 @@ export function makeLocationIndex(records) {
   };
 }
 
+export async function searchIndiaPlaces(text, request = fetch) {
+  const response = await request('/api/places?' + new URLSearchParams({ q: text }));
+  if (!response.ok) throw Error('India place search unavailable');
+  return response.json();
+}
+
 export async function fetchLocationIndex(request = fetch) {
   const response = await request('/market-locations.json');
   if (!response.ok) throw Error('Market locations unavailable');
@@ -133,6 +146,10 @@ export async function fetchNearbyPrices(crop, origin, index, signal, request = f
   const failed = responses.filter(response => ['feed-unavailable', 'not-configured'].includes(response.reason));
   const rows = index.nearbyRows(available.flatMap(response =>
     response.rows.map(row => ({ ...row, cached: response.kind === 'cached' }))), origin, 100);
-  if (!rows.length) return { kind: 'unavailable', reason: failed.length === states.length ? failed[0].reason : 'no-records', rows: [], partial: failed.length > 0 };
+  if (!rows.length) {
+    const reason = responses.every(response => response.reason === 'unverified-price-unit') ? 'unverified-price-unit' :
+      failed.length === states.length ? failed[0].reason : 'no-records';
+    return { kind: 'unavailable', reason, rows: [], partial: failed.length > 0 };
+  }
   return { kind: available.every(response => response.kind === 'cached') ? 'cached' : 'official', rows, partial: failed.length > 0 };
 }

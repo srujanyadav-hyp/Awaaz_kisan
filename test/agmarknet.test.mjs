@@ -124,6 +124,11 @@ test('HTTP entry points serve the no-secret app, status, validation and labeled 
   const stateResult = await (await fetch(stateLookUp)).json();
   assert.equal(stateResult.reason, 'not-configured');
   assert.equal((await fetch(stateLookUp + '&source=demo')).status, 400);
+  const unit = await (await fetch(base + '/api/prices?state=Telangana&crop=crop-39')).json();
+  assert.equal(unit.reason, 'unverified-price-unit');
+  const place = await (await fetch(base + '/api/places?q=Amritsar')).json();
+  assert.equal(place[0].state, 'Punjab');
+  assert.equal((await fetch(base + '/api/places')).status, 400);
   const query = base + '/api/prices?region=hyderabad&crop=onion';
   const initial = await (await fetch(query)).json();
   assert.deepEqual(initial, { kind: 'unavailable', reason: 'not-configured', rows: [], archiveAvailable: true });

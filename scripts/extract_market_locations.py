@@ -4,10 +4,11 @@ import json
 import sys
 from collections import defaultdict
 
-STATES = {
-    "ANDHRA PRADESH": "Andhra Pradesh", "TELANGANA": "Telangana",
-    "KARNATAKA": "Karnataka", "TAMILNADU": "Tamil Nadu",
-    "MAHARASHTRA": "Maharashtra", "ODISHA": "Odisha", "CHHATTISGARH": "Chhattisgarh",
+STATE_LABELS = {
+    "CHHATTISGARH": "Chattisgarh", "DELHI": "NCT of Delhi", "JHARKAND": "Jharkhand",
+    "JAMMU AND KASHMIR": "Jammu and Kashmir", "TAMILNADU": "Tamil Nadu",
+    "UTTARAKHAND": "Uttrakhand", "DAMAN AND DIU": "Daman and Diu",
+    "DADRA AND NAGAR HAVELI": "Dadra and Nagar Haveli",
 }
 
 # GHMC Annapurna directory's Bhuvan pins at the named Rythu Bazar sites.
@@ -22,12 +23,13 @@ with open(sys.argv[1], encoding="utf-8") as source:
     for line in source:
         row = json.loads(line)
         fields = row["properties"]
-        state = STATES.get(fields["State"])
+        raw_state = fields["State"].strip()
+        state = STATE_LABELS.get(raw_state, raw_state.title())
         name = fields["Mandi"].strip()
         longitude, latitude = row["geometry"]["coordinates"]
         if not state or not name:
             continue
-        if 7 <= latitude <= 24 and 72 <= longitude <= 88:
+        if 6 <= latitude <= 38 and 67 <= longitude <= 99:
             latitude, longitude = round(latitude, 5), round(longitude, 5)
             points.add((state, fields["District"].title(), name, latitude, longitude))
             names_at_point[(latitude, longitude)].add(name.casefold())

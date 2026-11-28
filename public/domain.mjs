@@ -1,4 +1,7 @@
-export const crops = {
+import { commodityCatalog } from './commodity-catalog.mjs';
+import { cropNames } from './crop-names.mjs';
+
+const commonCrops = {
   tomato: { en: 'Tomato', te: 'టమాటా', api: 'Tomato', aliases: ['tomatoes', 'tomato', 'tamatar', 'tamata', 'tamotalu', 'టమాటా', 'టమాటో', 'టమోటా', 'టమోటో'] },
   onion: { en: 'Onion', te: 'ఉల్లిపాయ', api: 'Onion', aliases: ['onions', 'onion', 'pyaaz', 'ullipaya', 'ullipayalu', 'ఉల్లిపాయ', 'ఉల్లిగడ్డ'] },
   chilli: { en: 'Green chilli', te: 'పచ్చి మిరప', api: 'Green Chilli', aliases: ['green chillies', 'green chilies', 'green chilli', 'green chili', 'pachi mirapa', 'pachi mirchi', 'పచ్చి మిరప', 'పచ్చి మిర్చి', 'పచ్చిమిరప'] },
@@ -16,6 +19,17 @@ export const crops = {
   moong: { en: 'Green gram', te: 'పెసలు', api: 'Green Gram (Moong)(Whole)', aliases: ['green gram', 'moong', 'mung bean', 'mung beans', 'pesalu', 'పెసలు'] },
   cotton: { en: 'Cotton', te: 'పత్తి', api: 'Cotton', aliases: ['cotton', 'pathi', 'పత్తి'] },
 };
+
+const commodityKey = name => name.toLowerCase().replace(/[^a-z0-9]/gu, '');
+const existingCrops = new Map(Object.entries(commonCrops).map(([id, crop]) => [commodityKey(crop.api), id]));
+const catalogCrops = Object.fromEntries(commodityCatalog.map(([id, name, api, priceUnit]) => {
+  const key = existingCrops.get(commodityKey(api)) || 'crop-' + id;
+  const common = commonCrops[key];
+  const names = cropNames[id] || [];
+  return [key, { en: common?.en || name, te: common?.te || names[0] || name,
+    api, priceUnit, aliases: [...new Set([name, api, ...(common?.aliases || []), ...names])] }];
+}));
+export const crops = Object.freeze({ ...commonCrops, ...catalogCrops });
 
 export const regions = {
   warangal: { en: 'Warangal', te: 'వరంగల్', state: 'Telangana', districts: ['Warangal', 'Warangal (Urban)', 'Warangal (Rural)', 'Warangal Urban', 'Warangal Rural', 'Hanumakonda', 'Hanamkonda', 'Jangaon', 'Mahabubabad'], aliases: ['warangal', 'hanamkonda', 'hanumakonda', 'వరంగల్', 'హనుమకొండ', 'హన్మకొండ'] },
@@ -130,6 +144,45 @@ function mentions(options, text) {
   return [...found];
 }
 
+const cropText = text => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+const cropAliases = new Map();
+let longestCropName = 0;
+for (const [id, crop] of Object.entries(crops)) {
+  for (const original of crop.aliases) {
+    const alias = cropText(original);
+    if (!alias) continue;
+    const forms = [alias];
+    if (/[\u0c00-\u0c7f]/u.test(alias)) {
+      for (const ending of ['లు', 'ల', 'లో', 'కి', 'కు', 'తో', 'ను', 'ని']) forms.push(alias + ending);
+    } else if (/^[a-z]+$/u.test(alias) && !alias.endsWith('s')) {
+      forms.push(alias + (/([osxz]|[cs]h)$/u.test(alias) ? 'es' : 's'));
+    }
+    longestCropName = Math.max(longestCropName, alias.split(' ').length);
+    for (const form of forms) {
+      if (!cropAliases.has(form)) cropAliases.set(form, new Set());
+      cropAliases.get(form).add(id);
+    }
+  }
+}
+
+function cropMentions(input) {
+  const words = cropText(input).split(' ');
+  const matches = [];
+  for (let start = 0; start < words.length; start++) {
+    let phrase = words[start];
+    for (let end = start; end < Math.min(start + longestCropName, words.length); end++) {
+      if (end > start) phrase += ' ' + words[end];
+      const ids = cropAliases.get(phrase);
+      if (ids) matches.push({ ids, start, end });
+    }
+  }
+  const longest = matches.filter(match => !matches.some(other =>
+    other.start <= match.start && other.end >= match.end &&
+    (other.start < match.start || other.end > match.end)));
+  return [...new Set(longest.filter(({ start, end }) => words[start - 1] !== 'not' &&
+    !/^(?:కాదు|వద్దు)/u.test(words[end + 1] || '')).flatMap(({ ids }) => [...ids]))];
+}
+
 export function interpretTranscript(raw) {
   const text = normalizeSpeech(raw);
   const offerPatterns = [
@@ -159,7 +212,7 @@ export function interpretTranscript(raw) {
         /(?:[–−-]\s*|\d+\s+to\s+|\b(?:negative|minus)\s+)$/u.test(prefix)) continue;
     quantities.set(match[1] + '/' + qtyUnits[match[2]], [match[1], qtyUnits[match[2]]]);
   }
-  const cropMatches = mentions(crops, text);
+  const cropMatches = cropMentions(text);
   const areas = mentions(regions, text);
   const [quantity = '', quantityUnit = 'kg'] = quantities.size === 1 ? quantities.values().next().value : [];
   const [offer = '', offerUnit = 'kg'] = offers.size === 1 ? offers.values().next().value : [];
