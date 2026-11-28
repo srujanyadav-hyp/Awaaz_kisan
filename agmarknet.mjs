@@ -63,7 +63,7 @@ export function createPriceProvider({ key, request = fetch, ttl = 5 * 60 * 1000 
         'api-key': apiKey, format: 'json', offset, limit,
         'filters[state]': area.state, 'filters[commodity]': crops[crop].api,
       });
-      const response = await request(url, { signal, headers: { Accept: 'application/json' } });
+      const response = await request(url, { signal, redirect: 'error', headers: { Accept: 'application/json' } });
       if (!response.ok) throw new Error('Price request failed');
       const data = await response.json();
       const total = Number(data.total);

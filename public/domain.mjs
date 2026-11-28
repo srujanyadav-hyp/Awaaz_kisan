@@ -15,7 +15,7 @@ export const sample = {
   te: 'వరంగల్‌లో నా దగ్గర 500 కిలోల టమాటాలు ఉన్నాయి. స్థానిక వ్యాపారి కిలోకి ₹18 ఇస్తానన్నాడు.',
 };
 
-export const snapshotExample = {
+export const governmentExample = {
   en: 'I have 500 kg of tomatoes in Hyderabad. My trader offered ₹10 per kg.',
   te: 'హైదరాబాద్‌లో నా దగ్గర 500 కిలోల టమాటాలు ఉన్నాయి. స్థానిక వ్యాపారి కిలోకి ₹10 ఇస్తానన్నాడు.',
 };

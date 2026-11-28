@@ -29,8 +29,9 @@ test('drops bad or conflicting prices, ambiguous grades and districts outside th
 
 test('queries the official endpoint with the expected filter, deduplicates concurrent requests and never leaks the key', async () => {
   let calls = 0;
-  const provider = createPriceProvider({ key: 'test-key', request: async (url, { signal }) => {
+  const provider = createPriceProvider({ key: 'test-key', request: async (url, { signal, redirect }) => {
     assert.ok(signal);
+    assert.equal(redirect, 'error');
     assert.equal(url.hostname, 'api.data.gov.in');
     assert.equal(url.searchParams.get('filters[state]'), 'Telangana');
     assert.equal(url.searchParams.get('filters[commodity]'), 'Tomato');
@@ -94,7 +95,11 @@ test('HTTP entry points serve the no-secret app, status, validation and labeled 
   assert.equal(app.status, 200);
   assert.match(await app.text(), /Awaaz Kisan/u);
   assert.match(app.headers.get('permissions-policy'), /microphone=\(\)/u);
-  assert.equal((await fetch(base + '/assets/mandi-stall.webp', { method: 'HEAD' })).headers.get('content-type'), 'image/webp');
+  for (const asset of ['farming-community.webp', 'sale-checklist.webp']) {
+    const illustration = await fetch(base + '/assets/' + asset, { method: 'HEAD' });
+    assert.equal(illustration.status, 200);
+    assert.equal(illustration.headers.get('content-type'), 'image/webp');
+  }
   assert.deepEqual(await (await fetch(base + '/health')).json(), { ok: true });
   assert.deepEqual(await (await fetch(base + '/api/status')).json(), { governmentFeedConfigured: false });
   assert.equal((await fetch(base + '/api/prices?region=warangal&crop=__proto__')).status, 400);

@@ -13,8 +13,8 @@ const files = new Map([
   ['/assets/fraunces.woff2', ['assets/fraunces.woff2', 'font/woff2']],
   ['/assets/manrope.woff2', ['assets/manrope.woff2', 'font/woff2']],
   ['/assets/noto-sans-telugu.woff2', ['assets/noto-sans-telugu.woff2', 'font/woff2']],
-  ['/assets/mandi-stall.webp', ['assets/mandi-stall.webp', 'image/webp']],
-  ['/assets/sale-check.webp', ['assets/sale-check.webp', 'image/webp']],
+  ['/assets/farming-community.webp', ['assets/farming-community.webp', 'image/webp']],
+  ['/assets/sale-checklist.webp', ['assets/sale-checklist.webp', 'image/webp']],
 ]);
 const headers = {
   'Content-Security-Policy': "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",

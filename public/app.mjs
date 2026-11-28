@@ -1,4 +1,4 @@
-import { crops, regions, sample, snapshotExample, snapshotURL, officialSource, demoData, parseTranscript, validateLot, calculateLocal, estimateMarket, fixed, groupRows, units } from './domain.mjs';
+import { crops, regions, sample, governmentExample, snapshotURL, officialSource, demoData, parseTranscript, validateLot, calculateLocal, estimateMarket, fixed, groupRows, units } from './domain.mjs';
 import { strings } from './strings.mjs';
 
 const by = id => document.getElementById(id);
@@ -81,7 +81,7 @@ function dictation() {
   return `${steps()}
     <div class="service-intro">
       <div><h1 id="stage-heading" tabindex="-1">${e(L.heroLead)} <span>${e(L.heroTail)}</span></h1><p>${e(L.heroBody)}</p></div>
-      <img class="phone-art" src="/assets/mandi-stall.webp" width="900" height="675" alt="">
+      <img class="phone-art" src="/assets/farming-community.webp" width="900" height="675" alt="">
     </div>
     <div class="dictation-box">
       <div class="dictation-label"><label for="transcript">${e(L.transcript)}</label>
@@ -100,7 +100,7 @@ function dictation() {
 }
 
 function preview() {
-  return `<div class="market-art"><img src="/assets/mandi-stall.webp" width="900" height="675" alt="" fetchpriority="high"></div>
+  return `<div class="market-art"><img src="/assets/farming-community.webp" width="900" height="675" alt="" fetchpriority="high"></div>
     <section class="example">
       <div class="example-heading"><h2>${e(L.previewTitle)}</h2><span>${e(L.previewNote)}</span></div>
       <p class="example-lot">${e(L.previewCrop)}</p>
@@ -110,7 +110,7 @@ function preview() {
         <div class="preview-line"><span>${e(L.previewMarket)}</span><strong>₹11,100</strong></div>
         <div class="bar market" aria-hidden="true"></div>
       </div>
-      <div class="example-actions">${action(L.snapshotExample, 'snapshot-example', '', 'text-btn link-btn')}</div>
+      <div class="example-actions">${action(L.governmentExample, 'government-example', '', 'text-btn link-btn')}</div>
     </section>`;
 }
 
@@ -150,7 +150,7 @@ function unitField(field, current, currentUnit, error) {
 
 function confirm() {
   return `${steps()}
-    <div class="section-head confirm-head"><div><h1 id="stage-heading" tabindex="-1">${e(L.confirmTitle)}</h1><p>${e(transcriptUsed ? L.confirmPrefill : L.confirmCopy)}</p></div><img class="phone-check" src="/assets/sale-check.webp" width="520" height="520" alt=""></div>
+    <div class="section-head confirm-head"><div><h1 id="stage-heading" tabindex="-1">${e(L.confirmTitle)}</h1><p>${e(transcriptUsed ? L.confirmPrefill : L.confirmCopy)}</p></div><img class="phone-check" src="/assets/sale-checklist.webp" width="520" height="520" alt=""></div>
     ${Object.values(errors).some(Boolean) ? `<p class="form-error form-summary" role="alert">${e(L.invalid)}</p>` : ''}
     <form id="confirm-form" novalidate>
       <div class="form-grid">
@@ -172,7 +172,7 @@ function confirm() {
 
 function reviewSide() {
   return `<section class="review-side ${transcriptUsed ? 'with-transcript' : ''}">
-    <img src="/assets/sale-check.webp" width="520" height="520" alt="">
+    <img src="/assets/sale-checklist.webp" width="520" height="520" alt="">
     ${transcriptUsed
       ? `<h2>${e(L.yourWords)}</h2><blockquote dir="auto">${e(transcript)}</blockquote>`
       : `<p>${e(L.sideReviewCopy)}</p>`}
@@ -600,9 +600,9 @@ document.addEventListener('click', event => {
     case 'top': event.preventDefault(); return window.scrollTo({ top: 0 });
     case 'focus': return by('transcript').focus();
     case 'sample': return fillSample();
-    case 'snapshot-example':
-      transcript = snapshotExample[lang];
-      priceSource = 'archive';
+    case 'government-example':
+      transcript = governmentExample[lang];
+      priceSource = 'government';
       return beginReview(true);
     case 'use-government': case 'use-demo':
       priceSource = link.dataset.action === 'use-demo' ? 'demo' : 'government';
