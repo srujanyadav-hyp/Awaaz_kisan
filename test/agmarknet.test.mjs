@@ -102,7 +102,12 @@ test('HTTP entry points serve the no-secret app, status, validation and labeled 
   const app = await fetch(base);
   assert.equal(app.status, 200);
   assert.match(await app.text(), /Awaaz Kisan/u);
-  assert.match(app.headers.get('permissions-policy'), /microphone=\(\)/u);
+  assert.match(app.headers.get('permissions-policy'), /microphone=\(self\)/u);
+  for (const path of ['/guide.mjs', '/speech.mjs', '/conversation.mjs']) {
+    const script = await fetch(base + path);
+    assert.equal(script.status, 200);
+    assert.match(script.headers.get('content-type'), /javascript/u);
+  }
   for (const asset of ['farmers-harvest.webp', 'sale-checklist.webp', 'crop-tomato.webp', 'crop-onion.webp', 'crop-chilli.webp']) {
     const illustration = await fetch(base + '/assets/' + asset, { method: 'HEAD' });
     assert.equal(illustration.status, 200);

@@ -34,3 +34,12 @@ The baseline served a mobile-first, single-page application through a dependency
 | Product and validation notes | `README.md`, `docs/PRODUCT_REFINEMENT_REPORT.md`, `docs/PRODUCT_VALIDATION_REPORT.md` |
 
 Supported geography and crop names are intentionally finite. The speech parser handles supported phrasing and common aliases. Saved government responses last only within the running server, and the bundled archive represents one date. Container execution, native dictation recognition, device audio and hosted deployment are tracked in the [validation report](PRODUCT_VALIDATION_REPORT.md).
+
+
+## Guided voice follow-up
+
+The homepage now opens a spoken conversation. The app asks one question at a time, accepts voice confirmations and commands, reads the relevant reports aloud, then asks for the offer and costs needed for a selected mandi. English and Telugu share the same conversation logic. The original four sale tiles are available through the manual path.
+
+Browser speech recognition enables turn-by-turn hands-free operation after the initial action and microphone permission. The browser stops listening during each spoken prompt, and “stop” pauses subsequent capture. The Wispr Flow option keeps the same questions and gives external dictation a focused answer field. Recognition and narration are separated from the conversation logic so they can be verified independently.
+
+The crop vocabulary now includes 15 commodities. The official archive was regenerated with 37 original records across 11 commodities for the supported areas. Queries for recognized crops return an unavailable state when the requested report is missing. Hosted deployment and native-device speech checks are tracked in the [validation report](PRODUCT_VALIDATION_REPORT.md).

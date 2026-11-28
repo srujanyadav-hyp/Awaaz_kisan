@@ -7,7 +7,11 @@ import xml.etree.ElementTree as ET
 
 SOURCE = "https://www.data.gov.in/files/ogd20/ogdpv2dms/s3fs-public/Date-Wise-Prices-all-Commodity.xml"
 DATE = "18/10/2023"
-CROPS = {"Tomato", "Onion", "Green Chilli"}
+CROPS = {
+    "Tomato", "Onion", "Green Chilli", "Potato", "Brinjal", "Bhindi(Ladies Finger)",
+    "Cabbage", "Cauliflower", "Banana", "Groundnut", "Maize", "Paddy(Dhan)(Common)",
+    "Bengal Gram(Gram)(Whole)", "Green Gram (Moong)(Whole)", "Cotton",
+}
 DISTRICTS = {
     "Telangana": {
         "Warangal", "Warangal (Urban)", "Warangal (Rural)", "Warangal Urban",

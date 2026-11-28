@@ -2,6 +2,18 @@ export const crops = {
   tomato: { en: 'Tomato', te: 'టమాటా', api: 'Tomato', aliases: ['tomatoes', 'tomato', 'tamatar', 'tamata', 'tamotalu', 'టమాటా', 'టమాటో', 'టమోటా', 'టమోటో'] },
   onion: { en: 'Onion', te: 'ఉల్లిపాయ', api: 'Onion', aliases: ['onions', 'onion', 'pyaaz', 'ullipaya', 'ullipayalu', 'ఉల్లిపాయ', 'ఉల్లిగడ్డ'] },
   chilli: { en: 'Green chilli', te: 'పచ్చి మిరప', api: 'Green Chilli', aliases: ['green chillies', 'green chilies', 'green chilli', 'green chili', 'pachi mirapa', 'pachi mirchi', 'పచ్చి మిరప', 'పచ్చి మిర్చి', 'పచ్చిమిరప'] },
+  potato: { en: 'Potato', te: 'బంగాళాదుంప', api: 'Potato', aliases: ['potato', 'potatoes', 'aloo', 'bangaladumpa', 'బంగాళాదుంప', 'ఆలుగడ్డ'] },
+  brinjal: { en: 'Brinjal', te: 'వంకాయ', api: 'Brinjal', aliases: ['brinjal', 'eggplant', 'vankaya', 'వంకాయ'] },
+  okra: { en: 'Okra', te: 'బెండకాయ', api: 'Bhindi(Ladies Finger)', aliases: ['okra', 'bhindi', 'ladies finger', 'bendakaya', 'బెండకాయ'] },
+  cabbage: { en: 'Cabbage', te: 'క్యాబేజీ', api: 'Cabbage', aliases: ['cabbage', 'క్యాబేజీ', 'క్యాబేజి', 'క్యాబేజ'] },
+  cauliflower: { en: 'Cauliflower', te: 'కాలీఫ్లవర్', api: 'Cauliflower', aliases: ['cauliflower', 'కాలీఫ్లవర్', 'కాలిఫ్లవర్'] },
+  banana: { en: 'Banana', te: 'అరటిపండు', api: 'Banana', aliases: ['banana', 'bananas', 'arati pandu', 'అరటిపండు', 'అరటి'] },
+  groundnut: { en: 'Groundnut', te: 'వేరుశెనగ', api: 'Groundnut', aliases: ['groundnut', 'groundnuts', 'peanut', 'peanuts', 'verusenaga', 'వేరుశెనగ', 'వేరుశనగ', 'పల్లీలు'] },
+  maize: { en: 'Maize', te: 'మొక్కజొన్న', api: 'Maize', aliases: ['maize', 'corn', 'mokkajonna', 'మొక్కజొన్న', 'మక్కజొన్న'] },
+  paddy: { en: 'Paddy', te: 'వరి', api: 'Paddy(Dhan)(Common)', aliases: ['paddy', 'dhan', 'vari', 'వరి', 'వడ్లు', 'ధాన్యం'] },
+  chickpea: { en: 'Chickpea', te: 'శనగలు', api: 'Bengal Gram(Gram)(Whole)', aliases: ['chickpea', 'chickpeas', 'bengal gram', 'chana', 'senagalu', 'శనగలు', 'సెనగలు'] },
+  moong: { en: 'Green gram', te: 'పెసలు', api: 'Green Gram (Moong)(Whole)', aliases: ['green gram', 'moong', 'mung bean', 'mung beans', 'pesalu', 'పెసలు'] },
+  cotton: { en: 'Cotton', te: 'పత్తి', api: 'Cotton', aliases: ['cotton', 'pathi', 'పత్తి'] },
 };
 
 export const regions = {
@@ -31,6 +43,7 @@ const demoPrices = { tomato: [2400, 2250, 2550], onion: [1950, 2050, 2300], chil
 export function demoData(region, crop) {
   const scope = region === 'punganur' ? 'madanapalle' : region;
   const prices = scope === 'madanapalle' && crop === 'tomato' ? [1200, 1500, 1700] : demoPrices[crop];
+  if (!prices) return { kind: 'unavailable', reason: 'no-records', rows: [] };
   const markets = demoMarkets[scope].map(([market, marketTe], index) => ({
     id: market, market, marketTe, district: '', state: regions[region].state,
     date: demoDate, variety: 'Local', grade: 'FAQ', paisePerQuintal: prices[index] * 100,

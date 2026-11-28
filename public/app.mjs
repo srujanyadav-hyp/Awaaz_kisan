@@ -1,5 +1,6 @@
-import { crops, regions, sample, snapshotURL, officialSource, parseTranscript, interpretTranscript, interpretUpdate, applyTranscript, validateLot, calculateLocal, estimateMarket, fixed, discoveryGroups, indiaDate, lotGrams, units } from './domain.mjs';
-import { strings } from './strings.mjs';
+import { crops, regions, sample, snapshotURL, officialSource, parseTranscript, interpretUpdate, validateLot, calculateLocal, estimateMarket, fixed, discoveryGroups, indiaDate, lotGrams, units } from './domain.mjs';
+import { guidedStrings, strings } from './strings.mjs';
+import { createGuide } from './guide.mjs';
 
 const by = id => document.getElementById(id);
 const e = value => String(value ?? '').replace(/[&<>"']/gu, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -35,10 +36,7 @@ try { savedLanguage = localStorage.getItem('awaaz-language'); } catch { /* Stora
 let lang = savedLanguage === 'te' ? 'te' : 'en';
 let L = strings[lang];
 let step = 0;
-let composerOpen = false;
-let transcript = '';
-let parsed = parseTranscript('');
-let lot = { ...parsed };
+let lot = parseTranscript('');
 let detail = '';
 let errors = {};
 let extracted = new Set();
@@ -74,8 +72,9 @@ const dateLabel = date => new Intl.DateTimeFormat(lang === 'te' ? 'te-IN' : 'en-
 const ratePerKg = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 4, minimumFractionDigits: 0 });
 const kgRate = row => ratePerKg.format(row.paisePerQuintal / 10000);
 const daysOld = date => (Date.parse(indiaDate()) - Date.parse(date)) / 86400000;
-const cropImage = crop => `<img class="crop-picture" src="/assets/crop-${crop}.webp" width="52" height="52" alt="">`;
+const cropImage = crop => ['tomato', 'onion', 'chilli'].includes(crop) ? `<img class="crop-picture" src="/assets/crop-${crop}.webp" width="52" height="52" alt="">` : icon('crop');
 const rupee = '<span class="rupee-symbol" aria-hidden="true">₹</span>';
+const guide = createGuide({ panel: by('primary'), getLang: () => lang, setLang, icon, action });
 
 function header() {
   by('header').innerHTML = `<div class="shell nav">
@@ -105,20 +104,10 @@ function dictation() {
       <img class="phone-art" src="/assets/farmers-harvest.webp" width="900" height="675" alt="${e(L.harvestAlt)}">
     </div>
     <div class="entry-actions">
-      ${action(L.speak, 'speak', 'mic', 'button solid speak', 'aria-controls="composer" aria-expanded="' + composerOpen + '"')}
-      ${action(L.manual, 'manual', 'crop', 'button outline')}
+      ${action(guidedStrings[lang].start, 'guide-start', 'mic', 'button solid speak')}
+      ${action(guidedStrings[lang].manual, 'manual', 'crop', 'button outline')}
     </div>
-    <div class="dictation-box" id="composer" ${composerOpen ? '' : 'hidden'}>
-      <label for="transcript">${e(L.transcript)}</label>
-      <p id="flow-hint" class="field-hint">${e(L.flowHint)}</p>
-      <textarea id="transcript" rows="3" maxlength="1200" aria-describedby="flow-hint sale-prompts" placeholder="${e(L.transcriptHint)}" dir="auto">${e(transcript)}</textarea>
-      <ul id="sale-prompts" class="sale-prompts">${[['crop', L.crop], ['pin', L.region], ['scale', L.quantity], ['rupee', L.offer]].map(([symbol, label]) => `<li>${symbol === 'rupee' ? rupee : icon(symbol)}${e(label)}</li>`).join('')}</ul>
-      <div class="primary-actions">
-        ${action(L.review, 'review', 'check', 'button solid', 'id="review-button"' + (transcript.trim() ? '' : ' disabled'))}
-        ${action(L.how, 'flow', 'help')}
-      </div>
-    </div>
-    <div class="example-actions">${action(L.example, 'example', '', 'text-btn link-btn')}</div>`;
+    <div class="example-actions">${action(guidedStrings[lang].wispr, 'guide-wispr', '', 'text-btn link-btn')}${action(L.example, 'example', '', 'text-btn link-btn')}</div>`;
 }
 
 function select(name, label, items, current) {
@@ -391,6 +380,11 @@ function announce(message) {
 }
 
 function drawStage(focus = false) {
+  if (guide.active) {
+    by('workspace').dataset.stage = 'guide';
+    by('side').hidden = true;
+    return;
+  }
   by('workspace').dataset.stage = ['entry', 'confirm', 'results'][step];
   by('primary').innerHTML = [dictation, confirm, results][step]();
   by('side').hidden = step === 2;
@@ -412,21 +406,25 @@ function draw() {
 }
 
 function setLang(next) {
-  if (lang === next) return;
+  if (lang === next) {
+    if (guide.active) guide.languageChanged();
+    return;
+  }
   stopVoice();
   voiceMessage = '';
   lang = next;
   L = strings[lang];
   try { localStorage.setItem('awaaz-language', next); } catch { /* Storage is optional. */ }
   draw();
-  document.querySelector('[data-action="' + next + '"]').focus({ preventScroll: true });
+  if (guide.active) guide.languageChanged();
+  else document.querySelector('[data-action="' + next + '"]').focus({ preventScroll: true });
 }
 
 function showDialog(type) {
   const data = type === 'data';
   const title = data ? L.dataDialogTitle : L.flowDialogTitle;
   const link = data ? officialSource : 'https://docs.wisprflow.ai/articles/3152211871-setup-guide';
-  const blocks = data ? [L.dataDialog1, L.dataDialog2, L.dataDialog3] : [L.flowMobile, L.flowDesktop];
+  const blocks = data ? [L.dataDialog1, L.dataDialog2, L.dataDialog3] : [guidedStrings[lang].wisprHint];
   by('dialog').setAttribute('aria-labelledby', 'dialog-title');
   by('dialog').innerHTML = `<div class="dialog-top"><h2 id="dialog-title">${e(title)}</h2>
     <button type="button" class="icon-button" data-action="close" aria-label="${e(L.close)}" autofocus>${icon('close')}</button></div>
@@ -451,35 +449,13 @@ function startConfirmation(field = '') {
 }
 
 function startExample() {
-  transcript = sample[lang];
-  parsed = parseTranscript(transcript);
-  lot = { ...parsed };
+  lot = parseTranscript(sample[lang]);
   extracted = new Set(saleFields.filter(field => Boolean(lot[field])));
   confirmed.clear();
   ambiguous = {};
   localCostGrams = null;
   localCostValue = '';
-  composerOpen = true;
   priceSource = 'demo';
-  startConfirmation();
-}
-
-function reviewTranscript() {
-  const next = interpretTranscript(transcript);
-  const updated = applyTranscript(lot, parsed, next.lot);
-  ambiguous = next.issues;
-  for (const field of saleFields) {
-    if (ambiguous[field] && confirmed.has(field)) {
-      updated[field] = lot[field];
-      if (field === 'quantity' || field === 'offer') updated[field + 'Unit'] = lot[field + 'Unit'];
-    }
-    if (updated[field] && (updated[field] !== lot[field] || updated[field + 'Unit'] !== lot[field + 'Unit'])) {
-      extracted.add(field);
-      confirmed.delete(field);
-    }
-  }
-  lot = updated;
-  parsed = next.lot;
   startConfirmation();
 }
 
@@ -487,10 +463,7 @@ function fresh() {
   fetchVersion++;
   stopVoice();
   step = 0;
-  composerOpen = false;
-  transcript = '';
-  parsed = parseTranscript('');
-  lot = { ...parsed };
+  lot = parseTranscript('');
   detail = '';
   errors = {};
   extracted.clear();
@@ -821,11 +794,7 @@ function applyVoice() {
 
 document.addEventListener('input', event => {
   const target = event.target;
-  if (target.id === 'transcript') {
-    transcript = target.value;
-    if (transcript !== sample.en && transcript !== sample.te) priceSource = 'government';
-    by('review-button').disabled = !transcript.trim();
-  } else if (target.id === 'voice-entry') {
+  if (target.id === 'voice-entry') {
     voiceDraft = target.value;
     voicePending = null;
     by('voice-preview')?.remove();
@@ -856,14 +825,17 @@ document.addEventListener('click', event => {
     case 'data': case 'flow': return showDialog(link.dataset.action);
     case 'close': return by('dialog').close();
     case 'top': event.preventDefault(); return window.scrollTo({ top: 0 });
-    case 'speak':
-      composerOpen = true;
-      by('composer').hidden = false;
-      link.setAttribute('aria-expanded', 'true');
-      return by('transcript').focus();
+    case 'guide-start': case 'guide-mic': case 'guide-wispr':
+      stopVoice();
+      guide.start(link.dataset.action === 'guide-wispr' ? 'wispr' : 'mic');
+      drawStage();
+      return by('workspace').scrollIntoView({ block: 'start', behavior: 'instant' });
+    case 'guide-stop': return guide.pause();
+    case 'guide-close':
+      guide.close();
+      return drawStage(true);
     case 'example': return startExample();
     case 'manual': return startConfirmation('crop');
-    case 'review': return reviewTranscript();
     case 'tile': {
       const field = link.dataset.field;
       detail = field === detail ? '' : field;

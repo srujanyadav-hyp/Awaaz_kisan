@@ -9,7 +9,10 @@ const publicDir = fileURLToPath(new URL('./public/', import.meta.url));
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']], ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/app.mjs', ['app.mjs', 'text/javascript; charset=utf-8']], ['/strings.mjs', ['strings.mjs', 'text/javascript; charset=utf-8']],
-  ['/domain.mjs', ['domain.mjs', 'text/javascript; charset=utf-8']], ['/assets/mark.svg', ['assets/mark.svg', 'image/svg+xml']],
+  ...['domain', 'guide', 'conversation', 'speech'].map(name => [
+    '/' + name + '.mjs', [name + '.mjs', 'text/javascript; charset=utf-8'],
+  ]),
+  ['/assets/mark.svg', ['assets/mark.svg', 'image/svg+xml']],
   ['/assets/fraunces.woff2', ['assets/fraunces.woff2', 'font/woff2']],
   ['/assets/manrope.woff2', ['assets/manrope.woff2', 'font/woff2']],
   ['/assets/noto-sans-telugu.woff2', ['assets/noto-sans-telugu.woff2', 'font/woff2']],
@@ -21,7 +24,7 @@ const files = new Map([
 ]);
 const headers = {
   'Content-Security-Policy': "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Permissions-Policy': 'camera=(), microphone=(self), geolocation=()',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
 };
