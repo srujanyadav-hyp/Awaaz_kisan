@@ -215,3 +215,40 @@ test('dictated carrots open a real lookup and crop feedback distinguishes missin
   assert.equal(flow.state.lot.crop, 'carrot');
   assert.equal(flow.state.lot.quantity, '50');
 });
+
+test('Tamil and other unsupported scripts preserve the current question and confirmed fields', async () => {
+  let lookups = 0;
+  const flow = createConversation(async (crop, origin, source) => {
+    lookups++;
+    assert.equal(crop, 'carrot');
+    assert.equal(origin.label, 'Hyderabad');
+    assert.equal(source, 'government');
+    return { kind: 'unavailable', rows: [] };
+  }, { live: true, resolvePlace: index.resolvePlace });
+  await turns(flow, [['Hyderabad', 'crop'], ['கேரட்', 'crop']]);
+  assert.equal(flow.state.issue, 'tamilTranscript');
+  assert.equal(flow.state.lot.crop, '');
+  assert.equal(flow.state.lastAnswer, 'கேரட்');
+  await turns(flow, [['गाजर', 'crop']]);
+  assert.equal(flow.state.issue, 'unsupportedTranscript');
+  await turns(flow, [['పదహారు కేజీల క్యారెట్లు. వ్యాపారి కేజీకి పందొమ్మిది రూపాయలు ఇస్తారు.', 'scope']]);
+  assert.equal(flow.state.lot.crop, 'carrot');
+  assert.equal(flow.state.lot.quantity, '16');
+  assert.equal(flow.state.lot.offer, '19');
+  await turns(flow, [['yes, சரி', 'scope']]);
+  assert.equal(flow.state.issue, 'tamilTranscript');
+  assert.equal(lookups, 0);
+  await turns(flow, [['అవునండి', 'unavailable']]);
+  assert.equal(lookups, 1);
+});
+
+test('natural Telugu amounts finish the same comparison as English', async () => {
+  const flow = guide();
+  await turns(flow, [
+    ['example', 'markets'], ['పుంగనూరు', 'marketCheck'], ['సరేనండి', 'localCosts'],
+    ['సున్నా', 'transport'], ['వెయ్యి రూపాయలు అవుతుంది', 'selling'],
+    ['రెండు వందల రూపాయలు అయ్యింది', 'result'],
+  ]);
+  assert.equal(flow.summary().local.net, 400000);
+  assert.equal(flow.summary().total.net, 630000);
+});

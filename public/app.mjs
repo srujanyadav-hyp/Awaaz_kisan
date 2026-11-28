@@ -1,4 +1,4 @@
-import { crops, regions, sample, officialSource, parseTranscript, interpretUpdate, validateLot, calculateLocal, estimateMarket, fixed, discoveryGroups, indiaDate, lotGrams, units } from './domain.mjs';
+import { crops, regions, sample, officialSource, parseTranscript, interpretUpdate, validateLot, calculateLocal, estimateMarket, fixed, discoveryGroups, indiaDate, lotGrams, transcriptIssue, units } from './domain.mjs';
 import { guidedStrings, strings } from './strings.mjs';
 import { createGuide } from './guide.mjs';
 
@@ -727,6 +727,12 @@ function reviewVoice() {
   voiceDraft = by('voice-entry').value;
   voicePending = null;
   voiceIssue = '';
+  const languageIssue = transcriptIssue(voiceDraft);
+  if (languageIssue) {
+    voiceIssue = guidedStrings[lang][languageIssue];
+    drawStage();
+    return by('voice-entry').focus();
+  }
   const sameArea = lastScope === [lot.crop, lot.region, priceSource].join('/');
   const rows = sameArea ? groups().flatMap(group => group.rows).filter(row => row.variety && row.grade) : [];
   let pending = interpretUpdate(voiceDraft, rows, lot);

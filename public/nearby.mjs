@@ -1,3 +1,5 @@
+import { cleanTranscript } from './domain.mjs';
+
 export const nearbyStates = [
   'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chandigarh', 'Chattisgarh',
   'Dadra and Nagar Haveli', 'Daman and Diu', 'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh',
@@ -34,6 +36,14 @@ const localNames = new Map([
 const key = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 const radians = degrees => degrees * Math.PI / 180;
 
+export function placeQuery(value) {
+  return cleanTranscript(value).replace(/[.!?,]+$/u, '')
+    .replace(/^(?:(?:my (?:town|village) is|i (?:live|am|stay) (?:near|in|at|from)|i['’]m (?:near|in|at|from)|near|in|at|from)\s+)/iu, '')
+    .replace(/^(?:నేను|మాది|మా ఊరు|నా ఊరు|మా గ్రామం|మా ప్రాంతం)\s+/u, '')
+    .replace(/\s+(?:దగ్గర|సమీపంలో)(?:\s+(?:ఉన్నాను|ఉంటాను|ఉంది))?$/u, '')
+    .replace(/(?:లో|నుంచి|నుండి)\s+(?:ఉన్నాను|ఉంటాను|ఉంది)$/u, '').trim();
+}
+
 export function distanceKm(a, b) {
   const latA = radians(a.latitude);
   const latB = radians(b.latitude);
@@ -58,8 +68,7 @@ export function makeLocationIndex(records) {
   }
 
   function resolvePlace(text) {
-    const raw = text.trim().replace(/[.!?,]+$/u, '').replace(
-      /^(?:(?:my (?:town|village) is|i (?:live|am|stay) (?:near|in|at)|i['’]m (?:near|in|at|from)|i am from|near|in|at|from)\s+)/iu, '').replace(/\s+(?:దగ్గర(?: ఉన్నాను)?|లో ఉన్నాను)$/u, '');
+    const raw = placeQuery(text);
     const parts = raw.split(/[,/]+/u).map(part => part.trim()).filter(Boolean);
     const name = placeAliases.get(key(parts[0])) || key(parts[0]);
     const town = townOrigins.get(name);

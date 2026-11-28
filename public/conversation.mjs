@@ -1,9 +1,9 @@
 import { calculateLocal, discoveryGroups, estimateMarket, fixed, interpretTranscript, interpretUpdate,
-  lotGrams, normalizeSpeech, parseTranscript, sample, validateLot } from './domain.mjs';
+  cleanTranscript, lotGrams, normalizeSpeech, parseTranscript, sample, transcriptIssue, validateLot } from './domain.mjs';
 
 const expenseKeys = ['localCosts', 'transport', 'selling'];
-const yes = /^(?:(?:yes|yeah|yep|correct|confirm|okay|ok)(?:[,\s]+(?:please|correct|go ahead|it does|that(?:['’]s| is) (?:right|correct)))?|that(?:['’]s| is) (?:right|correct)|it does|అవును(?:[,\s]+(?:సరే|నిజమే|సరిపోతుంది))?|సరే|నిజమే|సరిపోతుంది)$/u;
-const no = /^(?:no(?:[,\s]+(?:thanks|it doesn['’]t|that(?:['’]s| is) wrong))?|incorrect|కాదు|లేదు|సరిపోదు)$/u;
+const yes = /^(?:(?:yes|yeah|yep|correct|confirm|okay|ok)(?:[,\s]+(?:please|correct|go ahead|it does|that(?:['’]s| is) (?:right|correct)))?|that(?:['’]s| is) (?:right|correct)|it does|అవును(?:[,\s]+(?:సరే|నిజమే|సరిపోతుంది))?|అవునండి|సరే|సరేనండి|నిజమే|సరిపోతుంది|అవును,? ఇది సరిపోతుంది|avunu|sare)$/u;
+const no = /^(?:no(?:[,\s]+(?:thanks|it doesn['’]t|that(?:['’]s| is) wrong))?|incorrect|కాదు|కాదండి|లేదు|లేదండి|సరిపోదు|kaadu)$/u;
 const skip = /^(?:skip(?: it)?|no offer|no|తెలియదు|వద్దు|దాటవేయండి|లేదు)$/u;
 const zero = /^(?:none|no (?:costs?|fees?|expenses?)|no|nil|లేదు|ఖర్చు లేదు|ఏమీ లేదు)$/u;
 const clean = text => normalizeSpeech(text).replace(/^[\s.,!?]+|[\s.,!?]+$/gu, '');
@@ -31,7 +31,7 @@ export async function fetchPriceData(crop, region, source, signal) {
 
 function moneyAnswer(text) {
   if (zero.test(text)) return '0';
-  const match = /^(?:(?:₹|rs\.?|inr|రూ\.?)\s*)?(\d+(?:\.\d+)?|\.\d+)(?:\s*(?:rupees?|bucks|రూపాయలు|రూపాయల|రూ\.?))?$/u.exec(text.replace(answerPrefix, ''));
+  const match = /^(?:(?:₹|rs\.?|inr|రూ\.?)\s*)?(\d+(?:\.\d+)?|\.\d+)(?:\s*(?:rupees?|bucks|రూపాయలు|రూపాయల|రూ\.?))?$/u.exec(text.replace(answerPrefix, '').replace(/\s+(?:అవుతుంది|అవుతాయి|అయ్యింది)$/u, ''));
   return match && fixed(match[1], 2, 100000000) !== null ? match[1] : null;
 }
 
@@ -168,11 +168,13 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     };
   }
 
-  async function answer(raw) {
+  async function answer(input) {
+    const raw = cleanTranscript(input);
     const text = clean(raw);
     if (!text || state.stage === 'loading') return '';
-    state.lastAnswer = raw.trim();
-    state.issue = '';
+    state.lastAnswer = raw;
+    state.issue = transcriptIssue(raw);
+    if (state.issue) return '';
     if (/^(?:stop(?: listening)?|pause|ఆపు|ఆపండి)$/u.test(text)) return 'stop';
     if (/^(?:english|switch to english|ఇంగ్లీష్|ఆంగ్లం)$/u.test(text)) return 'en';
     if (/^(?:telugu|switch to telugu|తెలుగు)$/u.test(text)) return 'te';

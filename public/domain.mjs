@@ -68,6 +68,16 @@ export function demoData(region, crop) {
   return { kind: 'demo', reason: 'demo', rows: markets };
 }
 
+export function cleanTranscript(raw) {
+  return String(raw).normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/gu, '').trim();
+}
+
+export function transcriptIssue(text) {
+  if (/\p{Script=Tamil}/u.test(text)) return 'tamilTranscript';
+  if (/(?!(?:\p{Script=Latin}|\p{Script=Telugu}))\p{L}/u.test(text)) return 'unsupportedTranscript';
+  return '';
+}
+
 export function normalizeDigits(value) {
   return String(value).replace(/[౦-౯०-९]/gu, digit => String(digit.charCodeAt(0) % 16 - 6))
     .replace(/(?<![\d,])(?:\d{1,3}(?:[,\u202f]\d{3})+|\d{1,2}(?:[,\u202f]\d{2})*[,\u202f]\d{3})(?![\d,])/gu, number => number.replace(/[,\u202f]/gu, '')).trim();
@@ -76,8 +86,8 @@ export function normalizeDigits(value) {
 const qtyUnits = {
   kg: 'kg', kgs: 'kg', kilo: 'kg', kilos: 'kg', kilogram: 'kg', kilograms: 'kg',
   quintal: 'q', quintals: 'q', qtl: 'q', q: 'q', tonne: 't', tonnes: 't',
-  'metric ton': 't', 'metric tons': 't', 'metric tonne': 't', 'metric tonnes': 't', 'కిలో': 'kg', 'కిలోలు': 'kg', 'కిలోల': 'kg', 'కిలోగ్రాములు': 'kg', 'kilo lu': 'kg', 'kilolu': 'kg',
-  'క్వింటాల్': 'q', 'క్వింటాళ్లు': 'q', 'క్వింటాళ్ల': 'q', 'క్వింటాలు': 'q',
+  'metric ton': 't', 'metric tons': 't', 'metric tonne': 't', 'metric tonnes': 't', 'కిలో': 'kg', 'కిలోలు': 'kg', 'కిలోల': 'kg', 'కిలోగ్రాములు': 'kg', 'kilo lu': 'kg', 'kilolu': 'kg', 'కేజీ': 'kg', 'కేజీలు': 'kg', 'కేజీల': 'kg', 'కెజి': 'kg', 'కెజీలు': 'kg',
+  'క్వింటాల్': 'q', 'క్వింటాళ్లు': 'q', 'క్వింటాళ్ల': 'q', 'క్వింటాలు': 'q', 'క్వింటాళ్ళు': 'q', 'క్వింటాళ్ళ': 'q',
   'టన్ను': 't', 'టన్నులు': 't', 'టన్నుల': 't',
 };
 const decimal = '(\\d+(?:\\.\\d+)?|\\.\\d+)';
@@ -89,7 +99,7 @@ const ones = Object.fromEntries('zero one two three four five six seven eight ni
 const tens = Object.fromEntries('twenty thirty forty fifty sixty seventy eighty ninety'.split(' ').map((name, n) => [name, 20 + n * 10]));
 const telugu = {
   సున్నా: 0, ఒకటి: 1, ఒక: 1, రెండు: 2, మూడు: 3, నాలుగు: 4, ఐదు: 5, ఆరు: 6, ఏడు: 7, ఎనిమిది: 8,
-  తొమ్మిది: 9, పది: 10, పదకొండు: 11, పన్నెండు: 12, పదమూడు: 13, పద్నాలుగు: 14, పదిహేను: 15, పద్దెనిమిది: 18,
+  తొమ్మిది: 9, పది: 10, పదకొండు: 11, పన్నెండు: 12, పదమూడు: 13, పద్నాలుగు: 14, పదిహేను: 15, పదహారు: 16, పదిహేడు: 17, పద్దెనిమిది: 18, పందొమ్మిది: 19,
   ఇరవై: 20, ముప్పై: 30, నలభై: 40, యాభై: 50, అరవై: 60, డెబ్బై: 70, ఎనభై: 80, తొంభై: 90,
 };
 const scales = { hundred: 100, thousand: 1000, lakh: 100000, lakhs: 100000, million: 1000000,
@@ -122,7 +132,7 @@ function spokenNumber(phrase) {
 }
 
 export function normalizeSpeech(raw) {
-  return normalizeDigits(raw).normalize('NFKC').toLowerCase().replace(wordNumber, spokenNumber)
+  return normalizeDigits(cleanTranscript(raw)).toLowerCase().replace(wordNumber, spokenNumber)
     .replace(/\bhalf\s+(?:a\s+)?(?=tonnes?\b|quintals?\b)/gu, '0.5 ')
     .replace(/\ba\s+(?=tonne\b|quintal\b)/gu, '1 ')
     .replace(/అర\s*(?=టన్ను|క్వింటాల్)/gu, '0.5 ');
@@ -185,13 +195,14 @@ function cropMentions(input) {
 
 export function interpretTranscript(raw) {
   const text = normalizeSpeech(raw);
+  const spokenPriceUnit = '(కిలో|కేజీ|కెజి|క్వింటాల్|టన్ను|quintal|tonne|kg|qtl)';
   const offerPatterns = [
     new RegExp('(?:₹\\s*|(?:rs\\.?|inr)\\s+)' + decimal + '\\s*(?:/|per\\s+|a\\s+)(?:\\s*)(' + unitPattern + ')' + edge, 'gu'),
     new RegExp(leftEdge + decimal + '\\s+(?:rupees?|రూపాయలు|రూపాయల|రూ\\.?)[\\s]*(?:/|per\\s+|a\\s+)(?:\\s*)(' + unitPattern + ')' + edge, 'gu'),
-    new RegExp('(?<![\\p{L}\\p{M}])(కిలో|క్వింటాల్|టన్ను)\\s*(?:కి|కు)\\s*(?:₹|రూ\\.?)?\\s*' + decimal + edge, 'gu'),
-    new RegExp('(?:₹\\s*|రూ\\.?\\s*)' + decimal + '\\s*(కిలో|క్వింటాల్|టన్ను)\\s*(?:కి|కు)' + edge, 'gu'),
+    new RegExp('(?<![\\p{L}\\p{M}])' + spokenPriceUnit + '\\s*(?:కి|కు)\\s*(?:₹|రూ\\.?)?\\s*' + decimal + edge, 'gu'),
+    new RegExp('(?:₹\\s*|రూ\\.?\\s*)' + decimal + '\\s*' + spokenPriceUnit + '\\s*(?:కి|కు)' + edge, 'gu'),
     new RegExp('(?:offered|offering|offers|quoted|paying|offer)\\s*(?:me\\s*)?' + decimal + '\\s*(?:/|per\\s+|a\\s+)(?:\\s*)(' + unitPattern + ')' + edge, 'gu'),
-    new RegExp(leftEdge + decimal + '\\s*(?:రూపాయలు|రూపాయల|రూ\\.?)\\s*(కిలో|క్వింటాల్|టన్ను)\\s*(?:కి|కు)' + edge, 'gu'),
+    new RegExp(leftEdge + decimal + '\\s*(?:రూపాయలు|రూపాయల|రూ\\.?)\\s*' + spokenPriceUnit + '\\s*(?:కి|కు)' + edge, 'gu'),
   ];
   const offers = new Map();
   const offerSpans = [];

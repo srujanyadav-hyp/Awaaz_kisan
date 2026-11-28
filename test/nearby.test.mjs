@@ -124,3 +124,11 @@ test('ambiguous towns stay unconfirmed until a district or state identifies one'
   assert.equal(flow.state.stage, 'crop');
   assert.equal(flow.state.origin.district, 'Rampur');
 });
+
+test('Telugu sentences from dictation resolve the same town as a bare name', async () => {
+  const { findIndiaPlaces } = await import('../india-places.mjs');
+  const bare = await findIndiaPlaces('హైదరాబాద్');
+  assert.equal(bare.length, 1);
+  assert.deepEqual(await findIndiaPlaces('నేను హైదరాబాద్‌లో ఉన్నాను.'), bare);
+  assert.deepEqual(await findIndiaPlaces('మా ఊరు హైదరాబాద్ దగ్గర ఉంది.'), bare);
+});

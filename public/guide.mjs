@@ -88,7 +88,8 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
       unrecognizedCrop: tour ? T.cropHelp : T.unrecognizedCrop, multipleCrops: T.multipleCrops, region: T.liveRegionHelp,
       ambiguousPlace: flow.state.placeCandidates.length ? T.ambiguousRegion(
         [...new Set(flow.state.placeCandidates.map(place => [place.district, place.state].filter(Boolean).join(', ')))].slice(0, 3).join('; ')) : T.liveRegionHelp,
-      placeUnavailable: T.placeUnavailable, confirm: T.scopeHelp, reference: T.reference,
+      placeUnavailable: T.placeUnavailable,
+      tamilTranscript: T.tamilTranscript, unsupportedTranscript: T.unsupportedTranscript, confirm: T.scopeHelp, reference: T.reference,
       chooseMarket: T.chooseMarket, unknown: T.unknown,
       offer: T.offerHelp, quantity: T.quantityHelp,
     })[issue] || T.amountHelp;
@@ -130,7 +131,8 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     if (!active) return;
     const T = wording();
     const L = base();
-    const { stage, lastAnswer, row, data, radius } = flow.state;
+    const { stage, lastAnswer, row, data, radius, issue } = flow.state;
+    const languageHelp = mode === 'wispr' && ['tamilTranscript', 'unsupportedTranscript'].includes(issue);
     const { question, feedback, source, prices, filters, searchSummary } = display();
     const { local, total } = flow.summary();
     const difference = total?.difference;
@@ -144,6 +146,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
         ${data.partial ? `<p class="field-hint">${escape(T.partial)}</p>` : ''}` : ''}
       ${findingLocation ? action(T.sayLocation, 'guide-location-skip', 'pin', 'button outline') : ''}
       ${feedback ? `<p class="guide-message" role="status">${escape(feedback)}</p>` : ''}
+      ${languageHelp ? `<a class="dialog-link" href="https://docs.wisprflow.ai/articles/5899191431-flow-is-transcribing-in-the-wrong-language" target="_blank" rel="noopener noreferrer">${escape(T.wisprLanguageHelp)}</a>` : ''}
       ${prices.length ? `<ol class="guide-prices">${prices.map(item => `<li value="${item.index}"><span class="guide-number" aria-hidden="true">${item.index}</span>
         <span><strong>${escape(item.name)}</strong>${item.detail ? `<small>${escape(item.detail)}</small>` : ''}</span>
         <span class="guide-price"><strong>₹${escape(item.rate)}</strong> <small>${escape(L.perKg)}</small>
@@ -280,9 +283,10 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
   }
 
   panel.addEventListener('input', event => {
-    if (event.target.id === 'guide-answer' && ['insertFromPaste', 'insertReplacementText'].includes(event.inputType)) {
-      submit(event.target.value);
-    }
+    if (event.target.id !== 'guide-answer' || event.isComposing) return;
+    const wholeAnswer = mode === 'wispr' && event.inputType === 'insertText' &&
+      event.data?.length > 1 && event.target.value === event.data;
+    if (wholeAnswer || ['insertFromPaste', 'insertReplacementText'].includes(event.inputType)) submit(event.target.value);
   });
   panel.addEventListener('submit', event => {
     if (event.target.id === 'guide-form') {

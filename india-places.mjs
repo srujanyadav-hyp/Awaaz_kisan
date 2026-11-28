@@ -1,5 +1,6 @@
 import { open, readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
+import { placeQuery } from './public/nearby.mjs';
 
 const placeFile = new URL('./data/india-places.pack', import.meta.url);
 const indexFile = new URL('./data/india-places-index.json', import.meta.url);
@@ -46,8 +47,7 @@ async function records(name) {
 }
 
 export async function findIndiaPlaces(text) {
-  const spoken = text.trim().replace(/^(?:(?:my (?:town|village) is|i (?:live|am|stay) (?:near|in|at|from)|i['’]m (?:near|in|at|from)|near|in|at|from)\s+)/iu, '')
-    .replace(/\s+(?:దగ్గర(?: ఉన్నాను)?|లో ఉన్నాను)$/u, '');
+  const spoken = placeQuery(text);
   const [head, ...suffixes] = spoken.split(/[,/]+|\s+in\s+/iu);
   const name = normalize(head);
   if (!name) return [];
