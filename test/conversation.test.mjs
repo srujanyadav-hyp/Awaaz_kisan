@@ -3,7 +3,7 @@ import { makeLocationIndex } from '../public/nearby.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createConversation } from '../public/conversation.mjs';
-import { createSpeech } from '../public/speech.mjs';
+import { createNarration } from '../public/speech.mjs';
 import { createGuide } from '../public/guide.mjs';
 import { demoData } from '../public/domain.mjs';
 import { createPriceProvider } from '../agmarknet.mjs';
@@ -97,65 +97,6 @@ test('an old price response cannot replace a reset conversation', async () => {
   assert.equal(flow.state.data, null);
 });
 
-test('browser speech waits for the question, ignores prompt echoes and closes before accepting an answer', async () => {
-  const timeline = [];
-  let recognizer;
-  let utterance;
-  const listening = Promise.withResolvers();
-  class Recognition {
-    constructor() { recognizer = this; }
-    start() { timeline.push('started'); this.onstart(); listening.resolve(); }
-    abort() { timeline.push('aborted'); }
-  }
-  const speech = createSpeech({
-    SpeechRecognition: Recognition, SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
-    speechSynthesis: { getVoices: () => [{ lang: 'te-IN' }], speak: value => { utterance = value; }, cancel() {} },
-  }, { status: value => timeline.push(value), error: error => assert.fail(error), answer: value => timeline.push(value) });
-  const question = 'మీరు ఏ పంట అమ్ముతున్నారు?';
-  speech.ask(question, 'te-IN', true);
-  assert.deepEqual(timeline, ['speaking']);
-  assert.equal(utterance.text, question);
-  utterance.onend();
-  assert.equal(recognizer, undefined);
-  await listening.promise;
-  assert.equal(recognizer.lang, 'te-IN');
-  const echo = [{ transcript: question }];
-  echo.isFinal = true;
-  const echoedTurn = recognizer;
-  echoedTurn.onresult({ results: [echo] });
-  echoedTurn.onend();
-  assert.notEqual(recognizer, echoedTurn);
-  assert.ok(!timeline.includes(question));
-  const result = [{ transcript: 'వరి' }];
-  result.isFinal = true;
-  recognizer.onresult({ results: [result] });
-  assert.equal(timeline.at(-1), 'listening');
-  recognizer.onend();
-  assert.equal(timeline.at(-1), 'వరి');
-  speech.ask('మళ్లీ చెప్పండి', 'te-IN', true);
-  const cancelled = utterance;
-  speech.stop();
-  cancelled.onend();
-  assert.equal(timeline.at(-1), 'speaking');
-});
-
-test('recognition denial and missing narration provide independent recovery', () => {
-  let instance;
-  const messages = [];
-  class Recognition {
-    constructor() { instance = this; }
-    start() { this.onerror({ error: 'not-allowed' }); }
-    abort() {}
-  }
-  const speech = createSpeech({ SpeechRecognition: Recognition }, {
-    status: value => messages.push(value), error: value => messages.push(value), answer: () => assert.fail(),
-  });
-  speech.ask('What crop?', 'en-IN', true, () => messages.push('no voice'));
-  instance.onend();
-  assert.deepEqual(messages, ['no voice', 'micReady', 'denied']);
-});
-
-
 test('natural confirmations and expense replies progress without guessing amounts', async () => {
   const flow = guide();
   await turns(flow, [
@@ -172,30 +113,6 @@ test('natural confirmations and expense replies progress without guessing amount
   assert.equal(flow.summary().total.difference, -20000);
   assert.equal(await flow.answer('repeat that'), 'repeat');
 });
-
-test('a final microphone result advances once even when the browser omits the end event', async () => {
-  let engine;
-  const received = Promise.withResolvers();
-  const timeline = [];
-  class Recognition {
-    constructor() { engine = this; }
-    start() { this.onstart(); }
-    stop() { timeline.push('stopping'); }
-    abort() { timeline.push('closed'); }
-  }
-  const speech = createSpeech({ SpeechRecognition: Recognition }, {
-    status() {}, error: value => assert.fail(value),
-    answer(value) { timeline.push(value); received.resolve(); },
-  });
-  speech.ask('', 'en-IN', true);
-  const result = [{ transcript: 'tomato' }];
-  result.isFinal = true;
-  engine.onresult({ results: [result] });
-  await received.promise;
-  engine.onend();
-  assert.deepEqual(timeline, ['stopping', 'closed', 'tomato']);
-});
-
 
 test('dictated carrots open a real lookup and crop feedback distinguishes missing matches and ambiguity', async () => {
   const requested = [];
@@ -254,72 +171,91 @@ test('natural Telugu amounts finish the same comparison as English', async () =>
   assert.equal(flow.summary().total.net, 630000);
 });
 
+test('narration uses the selected language, stops cleanly and keeps a no-voice fallback', () => {
+  const statuses = [];
+  const spoken = [];
+  let cancelled = 0;
+  const host = {
+    SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+    speechSynthesis: {
+      getVoices: () => [{ lang: 'en-IN' }, { lang: 'te-IN' }],
+      speak: utterance => spoken.push(utterance),
+      cancel: () => { cancelled++; },
+    },
+  };
+  const narration = createNarration(host, status => statuses.push(status));
+  narration.read('ఏ పంట?', 'te', () => assert.fail('Expected Telugu narration'));
+  assert.equal(spoken.at(-1).lang, 'te-IN');
+  assert.equal(statuses.at(-1), 'speaking');
+  narration.read('What crop?', 'en', () => assert.fail('Expected English narration'));
+  assert.equal(spoken.at(-1).lang, 'en-IN');
+  assert.equal(cancelled, 1);
+  spoken[0].onend();
+  assert.equal(statuses.at(-1), 'speaking');
+  spoken[1].onend();
+  assert.equal(statuses.at(-1), 'waiting');
 
-test('the website language selector takes over listening from external dictation and keeps the current sale', async t => {
+  let unavailable = 0;
+  const silent = createNarration({}, status => statuses.push(status));
+  silent.read('ఏ పంట?', 'te', () => { unavailable++; });
+  assert.equal(unavailable, 1);
+  assert.equal(statuses.at(-1), 'waiting');
+});
+
+test('Wispr Flow text insertion drives the live guide from place to take-home comparison', async t => {
   const previousWindow = globalThis.window;
-  const previousDocument = globalThis.document;
   t.after(() => {
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;
-    if (previousDocument === undefined) delete globalThis.document;
-    else globalThis.document = previousDocument;
   });
-  const recognition = [];
-  class Recognition {
-    start() { recognition.push(this); this.onstart(); }
-    abort() { this.closed = true; }
-  }
-  globalThis.window = { SpeechRecognition: Recognition };
-  globalThis.document = { addEventListener() {} };
-  t.mock.method(globalThis, 'fetch', async path => Response.json(path.includes('/api/places') ?
-    [{ label: 'Hyderabad', latitude: 17.4, longitude: 78.5, approximate: true }] : []));
+  const prompts = [];
+  globalThis.window = {
+    get SpeechRecognition() { assert.fail('The website must not access speech recognition'); },
+    get webkitSpeechRecognition() { assert.fail('The website must not access speech recognition'); },
+    SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+    speechSynthesis: {
+      getVoices: () => [{ lang: 'en-IN' }, { lang: 'te-IN' }],
+      speak(utterance) { prompts.push(utterance); queueMicrotask(() => utterance.onend()); },
+      cancel() {},
+    },
+  };
+  const market = { id: 'known', market: 'Nearby', district: 'Hyderabad', state: 'Telangana', date: '2026-11-28',
+    grade: 'FAQ', variety: 'Local', paisePerQuintal: 120000 };
+  t.mock.method(globalThis, 'fetch', async path => {
+    if (path === '/market-locations.json') return Response.json([['Telangana', 'Hyderabad', 'Nearby', 17.4, 78.5]]);
+    if (path.includes('/api/places')) return Response.json([{ label: 'Hyderabad', latitude: 17.4, longitude: 78.5, approximate: true }]);
+    assert.match(path, /crop=carrot&state=Telangana&source=government/u);
+    return Response.json({ kind: 'official', rows: [market] });
+  });
+  let language = 'en';
   const handlers = new Map();
   const element = { dataset: {}, focus() {} };
   const panel = { innerHTML: '', querySelector: () => element, addEventListener: (type, handler) => handlers.set(type, handler) };
-  let language = 'en';
   const guide = createGuide({ panel, getLang: () => language, setLang: () => {}, icon: () => '', action: () => '' });
   t.after(() => guide.close());
+  const dictate = async (value, inputType = 'insertFromPaste') => {
+    handlers.get('input')({ inputType, data: value, target: { id: 'guide-answer', value } });
+    await new Promise(resolve => setImmediate(resolve));
+  };
 
-  await guide.start('wispr');
+  await guide.start();
   assert.match(panel.innerHTML, /Which town or village/u);
-  assert.equal(recognition.length, 0);
-  handlers.get('input')({ inputType: 'insertFromPaste', target: { id: 'guide-answer', value: 'Hyderabad' } });
-  await new Promise(resolve => setImmediate(resolve));
-  assert.match(panel.innerHTML, /What crop are you selling/u);
-
+  assert.match(panel.innerHTML, /id="guide-answer"/u);
+  await dictate('Hyderabad');
   language = 'te';
-  guide.languageChanged(true);
-  assert.equal(recognition.at(-1).lang, 'te-IN');
-  assert.match(panel.innerHTML, /ఏ పంట/u);
-  assert.doesNotMatch(panel.innerHTML, /id="guide-answer"/u);
-  const result = [{ transcript: 'క్యారెట్' }];
-  result.isFinal = true;
-  recognition.at(-1).onresult({ results: [result] });
-  recognition.at(-1).onend();
-  await new Promise(resolve => setImmediate(resolve));
-
-  const teluguTurn = recognition.at(-1);
+  guide.languageChanged();
+  assert.equal(prompts.at(-1).lang, 'te-IN');
+  await dictate('క్యారెట్', 'insertText');
+  assert.match(panel.innerHTML, /క్యారెట్/u);
   language = 'en';
-  guide.languageChanged(true);
-  assert.ok(teluguTurn.closed);
-  assert.equal(recognition.at(-1).lang, 'en-IN');
+  guide.languageChanged();
+  assert.equal(prompts.at(-1).lang, 'en-IN');
   assert.match(panel.innerHTML, /Check prices for Carrot near Hyderabad/u);
-  guide.pause();
-  const before = recognition.length;
-  language = 'te';
-  guide.languageChanged(true);
-  assert.equal(recognition.length, before);
-});
-
-test('speech recognition reports when the selected language is unavailable', () => {
-  const errors = [];
-  class Recognition {
-    start() { this.onerror({ error: 'language-not-supported' }); }
-    abort() {}
+  for (const answer of ['yes', 'Nearby', 'yes', 'five hundred kilos', 'eight rupees per kg', 'zero', 'six hundred', 'two hundred']) {
+    await dictate(answer, 'insertReplacementText');
   }
-  const speech = createSpeech({ SpeechRecognition: Recognition }, {
-    status() {}, error: error => errors.push(error), answer() { assert.fail('Unexpected answer'); },
-  });
-  speech.ask('', 'te-IN', true);
-  assert.deepEqual(errors, ['languageUnavailable']);
+  assert.match(panel.innerHTML, /₹5,200/u);
+  assert.match(panel.innerHTML, /₹4,000/u);
+  assert.match(panel.innerHTML, /₹1,200 more at the mandi/u);
+  assert.match(panel.innerHTML, /id="guide-answer"/u);
 });

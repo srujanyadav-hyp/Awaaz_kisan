@@ -27,7 +27,7 @@ const files = new Map([
 ]);
 const headers = {
   'Content-Security-Policy': "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-  'Permissions-Policy': 'camera=(), microphone=(self), geolocation=(self)',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(self)',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
 };

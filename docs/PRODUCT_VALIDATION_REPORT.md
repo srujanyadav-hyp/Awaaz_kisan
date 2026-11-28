@@ -74,7 +74,7 @@ Keyboard Enter on **Speak** focused the editable field. The checked forms use na
 3. Explicitly choose fictional prices and select Punganur. In **Speak a change**, use native dictation to say “Local selling costs are zero rupees. Transport to Punganur is one thousand rupees. Other expenses are two hundred rupees.” Review and apply. Expect ₹6,300 versus ₹4,000. Dictate “The trader now offers thirteen rupees per kilogram” and expect ₹200 less at the mandi.
 4. With matching Telugu and English voices enabled, press **Listen** before and after revising the offer. Confirm the voiced market, currency and updated cost comparison match the screen, and **Stop** works. With Telugu unavailable, confirm the readable fallback. Tab or use VoiceOver/TalkBack through Speak, confirmation, market selection, costs and results, and check that state updates and errors are announced. [Wispr Flow dictation guide](https://docs.wisprflow.ai/articles/6409258247-starting-your-first-dictation)
 
-## Guided voice follow-up
+## Earlier guided voice checks
 
 - The follow-up suite passed 31 tests on Node.js 24.14.0. It covers the English fictional comparison, a Telugu official archive comparison, spoken offer revision, expense confirmation, changing markets, a stale lookup after reset, crop expansion, and speech sequencing and permission failure.
 - Chrome rendering at 390 px and 1440 px passed with simulated browser recognition and narration events. The microphone path displayed no input field. After the initial click, simulated English answers completed the ₹6,300 versus ₹4,000 comparison and revised the offer to ₹13/kg. Switching to Telugu selected the Telugu narration locale and the newly calculated ₹6,500 local result. The stop command ended the test listening session. Simulated external dictation paste advanced without a submit click and retrieved a dated official potato report.
@@ -107,6 +107,11 @@ The full automated suite passed 42 tests. The Dockerfile includes the place inde
 
 The guide accepts English and Telugu transcript text. An unsupported script leaves the current question and confirmed details in place. Tamil-script text receives a language-specific recovery message. Tests cover natural Telugu place sentences, quantity and price units, confirmations and selling costs. On 28 November 2026, a Telugu transcript for Hyderabad and carrots produced the expected 16 kg and ₹19/kg offer and returned four official nearby carrot reports. All 45 tests passed. This verifies the website after it receives transcript text. The native Wispr Flow language picker and live acoustic dictation were not verified. [Wispr Flow language troubleshooting](https://docs.wisprflow.ai/articles/5899191431-flow-is-transcribing-in-the-wrong-language)
 
-## Website language selector
+## Earlier browser microphone experiment
 
 The site’s English/Telugu control selects the browser speech-recognition locale and the matching read-aloud voice. An automated guide test switched from external dictation to Telugu browser recognition, accepted a Telugu crop answer, then switched back to English and retained the same place and crop. A stopped microphone stayed stopped when the display language changed. A second test checked the unsupported-language recovery. All 47 tests passed. Live recognition depends on the device and browser. Wispr Flow’s external language preference is controlled by its app. [Wispr Flow language documentation](https://docs.wisprflow.ai/articles/3191899797-use-flow-with-multiple-languages) · [Browser recognition language](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/lang)
+
+
+## Wispr Flow-only hackathon path
+
+The live guide opens a focused Wispr Flow answer field, and the HTTP Permissions-Policy blocks the website’s microphone. A guided integration test injected pasted, replaced and inserted text through the answer field, switched from Telugu narration to English while preserving Hyderabad and the selected crop, and completed a ₹5,200 versus ₹4,000 comparison. Read-aloud uses speech synthesis and keeps a text fallback when a matching voice is unavailable. All 44 current tests passed. The insertion test simulates Wispr Flow’s text handoff and does not verify live device transcription.

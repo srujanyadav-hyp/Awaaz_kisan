@@ -291,9 +291,8 @@ dialog p { margin-top: 12px; color: var(--quiet); }
 .guide-state { display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: baseline; margin-block: 16px 12px; }
 #guide-status { display: inline-flex; align-items: center; gap: 8px; color: var(--green); font-weight: 800; }
 #guide-status::before { content: ''; width: 9px; height: 9px; flex: 0 0 9px; border-radius: 50%; background: var(--control); }
-#guide-status[data-phase="listening"]::before { background: var(--green); box-shadow: 0 0 0 4px var(--green-light); }
+#guide-status[data-phase="waiting"]::before { background: var(--green); box-shadow: 0 0 0 4px var(--green-light); }
 .guide-answer-summary { color: var(--quiet); font-size: .88rem; overflow-wrap: anywhere; }
-.guide-privacy { max-width: 60ch; }
 .guide-prices { list-style: none; display: grid; padding: 0; margin: 12px 0; border-top: 1px solid var(--line); }
 .guide-prices li { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(64px, auto); align-items: start; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .guide-number { display: grid; place-items: center; min-width: 28px; height: 28px; color: var(--green); background: var(--green-light); border-radius: 6px; font-weight: 800; }

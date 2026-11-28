@@ -105,9 +105,8 @@ function dictation() {
     </div>
     <div class="entry-actions">
       ${action(guidedStrings[lang].start, 'guide-start', 'mic', 'button solid speak')}
-      ${action(guidedStrings[lang].manual, 'manual', 'crop', 'button outline')}
     </div>
-    <div class="example-actions">${action(guidedStrings[lang].wispr, 'guide-wispr', '', 'text-btn link-btn')}${action(guidedStrings[lang].tour, 'guide-tour', '', 'text-btn link-btn')}</div>`;
+    <div class="example-actions">${action(L.how, 'flow', 'help', 'text-btn')}${action(guidedStrings[lang].tour, 'guide-tour', '', 'text-btn link-btn')}</div>`;
 }
 
 function select(name, label, items, current) {
@@ -405,7 +404,7 @@ function draw() {
 
 function setLang(next) {
   if (lang === next) {
-    if (guide.active) guide.languageChanged(false);
+    if (guide.active) guide.languageChanged();
     return;
   }
   stopVoice();
@@ -414,7 +413,7 @@ function setLang(next) {
   L = strings[lang];
   try { localStorage.setItem('awaaz-language', next); } catch { /* Storage is optional. */ }
   draw();
-  if (guide.active) guide.languageChanged(true);
+  if (guide.active) guide.languageChanged();
   else document.querySelector('[data-action="' + next + '"]').focus({ preventScroll: true });
 }
 
@@ -422,7 +421,7 @@ function showDialog(type) {
   const data = type === 'data';
   const title = data ? L.dataDialogTitle : L.flowDialogTitle;
   const link = data ? officialSource : 'https://docs.wisprflow.ai/articles/3152211871-setup-guide';
-  const blocks = data ? [L.dataDialog1, L.dataDialog2, L.dataDialog3] : [guidedStrings[lang].wisprHint];
+  const blocks = data ? [L.dataDialog1, L.dataDialog2, L.dataDialog3] : [L.flowDesktop, L.flowMobile];
   by('dialog').setAttribute('aria-labelledby', 'dialog-title');
   by('dialog').innerHTML = `<div class="dialog-top"><h2 id="dialog-title">${e(title)}</h2>
     <button type="button" class="icon-button" data-action="close" aria-label="${e(L.close)}" autofocus>${icon('close')}</button></div>
@@ -830,13 +829,11 @@ document.addEventListener('click', event => {
     case 'data': case 'flow': return showDialog(link.dataset.action);
     case 'close': return by('dialog').close();
     case 'top': event.preventDefault(); return window.scrollTo({ top: 0 });
-    case 'guide-start': case 'guide-mic': case 'guide-wispr': case 'guide-tour': case 'guide-text': case 'manual':
+    case 'guide-start': case 'guide-tour':
       stopVoice();
-      guide.start(['manual', 'guide-text'].includes(link.dataset.action) ? 'text' : link.dataset.action === 'guide-wispr' ? 'wispr' : 'mic',
-        link.dataset.action === 'guide-tour');
+      guide.start({ practice: link.dataset.action === 'guide-tour' });
       drawStage();
       return by('workspace').scrollIntoView({ block: 'start', behavior: 'instant' });
-    case 'guide-stop': return guide.pause();
     case 'guide-location-skip': return guide.skipLocation();
     case 'guide-radius': return guide.changeRadius(Number(link.dataset.radius));
     case 'guide-close':

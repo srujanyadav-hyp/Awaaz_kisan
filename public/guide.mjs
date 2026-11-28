@@ -1,5 +1,5 @@
 import { createConversation } from './conversation.mjs';
-import { createSpeech, speechLocale } from './speech.mjs';
+import { createNarration } from './speech.mjs';
 import { crops, estimateMarket, lotGrams, regions } from './domain.mjs';
 import { fetchLocationIndex, fetchNearbyPrices, requestDeviceLocation, searchIndiaPlaces } from './nearby.mjs';
 import { guidedStrings, strings } from './strings.mjs';
@@ -15,24 +15,19 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
   let skipDeviceLocation;
   let flow;
   let active = false;
-  let mode = '';
-  let message = '';
+  let muted = false;
   let audioMissing = false;
-  let phase = 'paused';
+  let phase = 'waiting';
   let processing = false;
   let generation = 0;
   const lang = getLang;
   const wording = () => guidedStrings[lang()];
   const base = () => strings[lang()];
-  const speech = createSpeech(window, {
-    status: value => { if (phase !== value) { phase = value; drawStatus(); } },
-    error: value => {
-      mode = value === 'unsupported' ? 'text' : 'paused';
-      message = value;
-      render();
-      focusAnswer();
-    },
-    answer: submit,
+  const speech = createNarration(window, value => {
+    if (phase !== value) {
+      phase = value;
+      drawStatus();
+    }
   });
 
   function placeName(origin) {
@@ -114,7 +109,6 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
         price.detail.replaceAll(' · ', ', '), price.gross === null ? '' : L.gross + ' ' + speechMoney(price.gross)].filter(Boolean).join(', '));
     }
     if (stage === 'result') narration.push(...resultText());
-    if (stage === 'crop' && !issue && mode === 'mic') narration.push(T.languageHint);
     narration.push(question);
     return { question, feedback, source, prices, filters, searchSummary, narration: narration.filter(Boolean).join('. ') };
   }
@@ -123,13 +117,12 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const target = panel.querySelector('#guide-status');
     if (!target) return;
     const T = wording();
-    const value = mode === 'paused' ? 'paused' : mode === 'text' ? 'waiting' : phase;
-    target.dataset.phase = value;
-    target.textContent = T[value] || T.waiting;
+    target.dataset.phase = phase;
+    target.textContent = T[phase];
   }
 
   function focusAnswer() {
-    if (['wispr', 'text'].includes(mode)) panel.querySelector('#guide-answer')?.focus({ preventScroll: true });
+    panel.querySelector('#guide-answer')?.focus({ preventScroll: true });
   }
 
   function render(focus = false) {
@@ -137,7 +130,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const T = wording();
     const L = base();
     const { stage, lastAnswer, row, data, radius, issue } = flow.state;
-    const languageHelp = mode === 'wispr' && ['tamilTranscript', 'unsupportedTranscript'].includes(issue);
+    const languageHelp = ['tamilTranscript', 'unsupportedTranscript'].includes(issue);
     const { question, feedback, source, prices, filters, searchSummary } = display();
     const { local, total } = flow.summary();
     const difference = total?.difference;
@@ -167,30 +160,19 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
         <p id="guide-status" role="status"></p>
         ${lastAnswer ? `<p class="guide-answer-summary"><strong>${escape(T.heard)}:</strong> ${escape(lastAnswer)}</p>` : ''}
       </div>
-      ${message ? `<p class="guide-message" role="status">${escape(T[message])}</p>` : ''}
       <p id="guide-audio-error" class="field-hint" role="status" ${audioMissing ? '' : 'hidden'}>${escape(T.noAudio)}</p>
-      ${['wispr', 'text'].includes(mode) && stage !== 'loading' && !findingLocation ? `<form id="guide-form" class="guide-form"><p id="guide-wispr-hint" class="field-hint">${escape(mode === 'text' ? T.textHint : T.wisprHint)}</p>
+      ${stage !== 'loading' && !findingLocation ? `<form id="guide-form" class="guide-form"><p id="guide-wispr-hint" class="field-hint">${escape(T.wisprHint)}</p>
          <label for="guide-answer">${escape(T.answer)}</label><div><input id="guide-answer" type="text" maxlength="300" spellcheck="false" autocomplete="off" aria-describedby="guide-wispr-hint" dir="auto">
          <button class="button outline" type="submit">${escape(T.answer)}</button></div></form>` : ''}
-      <div class="guide-actions">${mode === 'mic' && !findingLocation ? action(T.stop, 'guide-stop', 'stop', 'button outline') : ''}
-        ${mode === 'paused' && speech.supported ? action(T.resume, 'guide-mic', 'mic', 'button solid') : ''}
-        ${mode === 'paused' ? action(T.typeAnswer, 'guide-text', '', 'text-btn') : ''}
-        ${tour ? action(T.tourManual, 'example', '', 'text-btn') : ''}
-        ${mode !== 'wispr' ? action(T.wispr, 'guide-wispr', '', 'text-btn') : speech.supported ? action(T.useMic, 'guide-mic', 'mic', 'text-btn') : ''}
-      </div>
-      ${mode === 'mic' ? `<p class="field-hint guide-privacy">${escape(T.hint)}</p>` : ''}
+      ${tour ? `<div class="guide-actions">${action(T.tourManual, 'example', '', 'text-btn')}</div>` : ''}
       </div>`;
     drawStatus();
     if (focus) panel.querySelector('#stage-heading').focus({ preventScroll: true });
   }
 
   function currentQuestion(text = display().narration) {
-    if (!active || !mode || mode === 'paused' || findingLocation || flow.state.stage === 'loading') return;
-    if (mode === 'text') {
-      focusAnswer();
-      return;
-    }
-    speech.ask(text, speechLocale(lang()), mode === 'mic', () => {
+    if (!active || findingLocation || flow.state.stage === 'loading') return;
+    if (!muted) speech.read(text, lang(), () => {
       audioMissing = true;
       const note = panel.querySelector('#guide-audio-error');
       if (note) note.hidden = false;
@@ -198,30 +180,21 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     focusAnswer();
   }
 
-  async function start(nextMode, practice = false) {
-    const opening = !active;
-    if (opening) {
-      active = true;
-      tour = practice;
-      flow = tour ? createConversation() : createConversation(
-        (crop, origin, _source, signal) => index ? fetchNearbyPrices(crop, origin, index, signal) :
-          { kind: 'unavailable', reason: 'location-unavailable', rows: [] },
-        { live: true, resolvePlace: async text => {
-          const matches = await searchIndiaPlaces(text);
-          return matches.length ? matches : index?.resolvePlace(text);
-        } },
-      );
-    }
-    speech.stop();
-    message = nextMode === 'mic' && !speech.supported ? 'unsupported' : '';
-    mode = message ? 'text' : nextMode;
+  async function start({ practice = false } = {}) {
+    if (active) return;
+    active = true;
+    tour = practice;
+    muted = false;
     audioMissing = false;
-    phase = 'waiting';
-    if (!opening) {
-      render(true);
-      currentQuestion();
-      return;
-    }
+    speech.stop();
+    flow = tour ? createConversation() : createConversation(
+      (crop, origin, _source, signal) => index ? fetchNearbyPrices(crop, origin, index, signal) :
+        { kind: 'unavailable', reason: 'location-unavailable', rows: [] },
+      { live: true, resolvePlace: async text => {
+        const matches = await searchIndiaPlaces(text);
+        return matches.length ? matches : index?.resolvePlace(text);
+      } },
+    );
     const current = generation;
     if (tour) {
       const pending = flow.startTour();
@@ -256,18 +229,10 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     currentQuestion();
   }
 
-  function pause() {
-    speech.stop();
-    mode = 'paused';
-    message = '';
-    render(true);
-  }
-
   async function submit(raw) {
     if (!active || findingLocation || processing || !raw.trim()) return;
     const current = generation;
     speech.stop();
-    message = '';
     const previousStage = flow.state.stage;
     const previousIssue = flow.state.issue;
     processing = true;
@@ -276,7 +241,16 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     try {
       const result = await pending;
       if (current !== generation || !active) return;
-      if (result === 'stop') return pause();
+      if (result === 'stop') {
+        muted = true;
+        render();
+        focusAnswer();
+        return;
+      }
+      if (result === 'repeat') {
+        muted = false;
+        audioMissing = false;
+      }
       if (result === 'en' || result === 'te') return setLang(result);
       const { issue, stage } = flow.state;
       const sameIssue = issue && stage === previousStage && issue === previousIssue;
@@ -290,7 +264,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
 
   panel.addEventListener('input', event => {
     if (event.target.id !== 'guide-answer' || event.isComposing) return;
-    const wholeAnswer = mode === 'wispr' && event.inputType === 'insertText' &&
+    const wholeAnswer = event.inputType === 'insertText' &&
       event.data?.length > 1 && event.target.value === event.data;
     if (wholeAnswer || ['insertFromPaste', 'insertReplacementText'].includes(event.inputType)) submit(event.target.value);
   });
@@ -300,18 +274,10 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
       submit(panel.querySelector('#guide-answer').value);
     }
   });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && active && mode === 'mic') pause();
-  });
-
   return {
     get active() { return active; },
-    start, pause, skipLocation, changeRadius,
-    languageChanged(changed) {
-      if (changed && speech.supported && (mode === 'wispr' || message === 'languageUnavailable')) {
-        mode = 'mic';
-        message = '';
-      }
+    start, skipLocation, changeRadius,
+    languageChanged() {
       audioMissing = false;
       render();
       currentQuestion();
