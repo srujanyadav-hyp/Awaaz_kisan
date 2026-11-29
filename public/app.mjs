@@ -1,5 +1,5 @@
 import { crops, regions, sample, officialSource, parseTranscript, interpretUpdate, validateLot, calculateLocal, estimateMarket, fixed, discoveryGroups, indiaDate, lotGrams, transcriptIssue, units } from './domain.mjs';
-import { chooseNarrationVoice, joinNarration } from './speech.mjs';
+import { chooseNarrationVoice, comparisonNarration, joinNarration } from './speech.mjs';
 import { guidedStrings, strings } from './strings.mjs';
 import { createGuide } from './guide.mjs';
 
@@ -71,6 +71,7 @@ const moneyFormats = [0, 2].map(digits => new Intl.NumberFormat('en-IN', {
 const money = value => moneyFormats[value % 100 === 0 ? 0 : 1].format(value / 100);
 const dateLabel = date => new Intl.DateTimeFormat(lang === 'te' ? 'te-IN' : 'en-IN', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(date + 'T00:00:00Z'));
 const ratePerKg = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 4, minimumFractionDigits: 0 });
+const ratePerKgNumber = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 4 });
 const kgRate = row => ratePerKg.format(row.paisePerQuintal / 10000);
 const daysOld = date => (Date.parse(indiaDate()) - Date.parse(date)) / 86400000;
 const cropImage = crop => ['tomato', 'onion', 'chilli'].includes(crop) ? `<img class="crop-picture" src="/assets/crop-${crop}.webp" width="52" height="52" alt="">` : icon('crop');
@@ -596,40 +597,27 @@ function stopVoice() {
 }
 
 function speechLines() {
-  if (dataset.kind === 'unavailable') return [L.noDataTitle, dataset.reason === 'feed-unavailable' ? L.feedFailed : L.noData];
+  if (dataset.kind === 'unavailable') return [dataset.reason === 'feed-unavailable' ? L.feedFailed : L.noDataTitle + '. ' + L.noData];
+  const T = guidedStrings[lang];
   const local = localEstimate();
   const row = activeMarket();
-  const total = estimate(row, local);
-  const speakMoney = amount => format.format(amount / 100) + ' ' + L.ttsRupees;
   const lines = [dataset.kind === 'demo' ? L.ttsDemo : sourceLabel()];
+  const rate = market => ratePerKgNumber.format(market.paisePerQuintal / 10000);
+  const classification = item => [availableClass(item.variety, L.noVariety), availableClass(item.grade, L.noGrade)].join(', ');
   if (!row) {
     for (const group of groups()) {
+      lines.push(classification(group));
+      if (dataset.kind !== 'demo') lines.push(T.spokenReportDate(dateLabel(group.date)));
       for (const market of group.rows) {
-        lines.push([marketName(market), availableClass(market.variety, L.noVariety), availableClass(market.grade, L.noGrade),
-          kgRate(market), L.perKg, dataset.kind === 'demo' ? '' : dateLabel(market.date)].filter(Boolean).join(', '));
+        lines.push(T.spokenMarketPrice(marketName(market), rate(market)));
       }
     }
     return lines;
   }
-  if (dataset.kind !== 'demo') lines.push(dateLabel(row.date));
-  lines.push([marketName(row), availableClass(row.variety, L.noVariety), availableClass(row.grade, L.noGrade),
-    L.reportedModal, kgRate(row), L.perKg].join(', '));
+  if (dataset.kind !== 'demo') lines.push(T.spokenReportDate(dateLabel(row.date)));
+  lines.push(T.spokenMarketPrice(marketName(row), rate(row)), classification(row));
   if (local.grams === null) return [...lines, L.addWeight];
-  lines.push(format.format(local.grams / 1000) + ' ' + L.units.kg);
-  if (local.gross != null) {
-    lines.push(L.trader + ', ' + lot.offer + ' ' + L.ttsRupees + ' / ' + L.units[lot.offerUnit]);
-    lines.push(local.net == null ? L.gross + ' ' + speakMoney(local.gross) : L.ttsIntro + ' ' + speakMoney(local.net));
-    if (local.cost != null) lines.push(L.localCosts + ' ' + speakMoney(local.cost));
-    else lines.push(L.addLocalCosts);
-  }
-  if (total.net === null) lines.push(L.gross + ' ' + speakMoney(total.gross), L.ttsMissing);
-  else {
-    lines.push(L.transport + ' ' + speakMoney(total.travelCost), L.selling + ' ' + speakMoney(total.sellingCost));
-    lines.push(L.ttsMarket + ' ' + speakMoney(total.net));
-  }
-  if (total.difference != null) lines.push(total.difference ?
-    speakMoney(Math.abs(total.difference)) + ' ' + (total.difference > 0 ? L.more : L.less) : L.same);
-  if (local.net < 0 || total.net < 0) lines.push(L.belowZero);
+  lines.push(...comparisonNarration(marketName(row), local, estimate(row, local), T, L));
   if (dataset.kind !== 'demo') lines.push(L.resultCopy);
   return lines;
 }

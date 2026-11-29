@@ -3,9 +3,10 @@ import { makeLocationIndex } from '../public/nearby.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createConversation } from '../public/conversation.mjs';
-import { createNarration } from '../public/speech.mjs';
+import { comparisonNarration, createNarration } from '../public/speech.mjs';
 import { createGuide } from '../public/guide.mjs';
 import { demoData } from '../public/domain.mjs';
+import { guidedStrings, strings } from '../public/strings.mjs';
 import { createPriceProvider } from '../agmarknet.mjs';
 
 const provider = createPriceProvider({ key: '' });
@@ -250,6 +251,16 @@ test('narration uses the selected language, stops cleanly and keeps a no-voice f
   assert.equal(statuses.at(-1), 'waiting');
 });
 
+test('spoken comparison distinguishes an estimate from proceeds before costs', () => {
+  const local = { gross: 400000, net: null };
+  const total = { gross: 600000, net: null, difference: null };
+  assert.deepEqual(comparisonNarration('Punganur', local, total, guidedStrings.en, strings.en), [
+    'At Punganur, that’s 6,000 rupees before costs.',
+    'Add travel and selling costs for an estimate.',
+    'Add local expenses',
+  ]);
+});
+
 test('Wispr Flow text insertion drives the live guide from place to take-home comparison', async t => {
   const previousWindow = globalThis.window;
   t.after(() => {
@@ -275,6 +286,7 @@ test('Wispr Flow text insertion drives the live guide from place to take-home co
   ];
   const records = [market, ...addedMarkets.map(([name, , price]) =>
     ({ ...market, id: name, market: name, paisePerQuintal: price }))];
+  let priceRows = records;
   t.mock.method(globalThis, 'fetch', async path => {
     if (path === '/market-locations.json') return Response.json([
       ['Telangana', 'Hyderabad', 'Nearby', 17.4, 78.5],
@@ -285,7 +297,7 @@ test('Wispr Flow text insertion drives the live guide from place to take-home co
     });
     if (path.includes('/api/places')) return Response.json([{ label: 'Hyderabad', latitude: 17.4, longitude: 78.5, approximate: true }]);
     assert.match(path, /crop=carrot&state=Telangana&source=government/u);
-    return Response.json({ kind: 'official', rows: records });
+    return Response.json({ kind: 'official', rows: priceRows });
   });
   let language = 'en';
   const handlers = new Map();
@@ -312,6 +324,8 @@ test('Wispr Flow text insertion drives the live guide from place to take-home co
   assert.match(panel.innerHTML, /data-mode="voice"/u);
   assert.doesNotMatch(panel.innerHTML, /type="submit"/u);
   await dictate('Hyderabad');
+  assert.equal(prompts.at(-1).text, 'What crop are you selling?');
+  assert.match(panel.innerHTML, /mapped mandis near Hyderabad/u);
   language = 'te';
   guide.languageChanged();
   assert.equal(prompts.at(-1).lang, 'te-IN');
@@ -332,17 +346,18 @@ test('Wispr Flow text insertion drives the live guide from place to take-home co
   await dictate('yes', 'insertReplacementText');
   assert.match(panel.innerHTML, /5 price reports/u);
   assert.match(panel.innerHTML, /Second Yard[\s\S]*about 33 km away/u);
-  assert.match(prompts.at(-1).text, /Option 1\. At Hill Yard/u);
+  assert.match(prompts.at(-1).text, /AGMARKNET report\. Within 100 kilometres in a straight line\. Option 1\. Hill Yard/u);
   assert.doesNotMatch(prompts.at(-1).text, /Second Yard/u);
   await dictate('more prices');
   assert.match(panel.innerHTML, /5 price reports/u);
-  assert.match(prompts.at(-1).text, /Option 5\. At Second Yard/u);
+  assert.match(prompts.at(-1).text, /Option 5\. Second Yard, 11 rupees per kilo, about 33 km away/u);
+  assert.doesNotMatch(prompts.at(-1).text, /AGMARKNET report|straight line/u);
 
   guide.changeRadius(50);
   assert.match(panel.innerHTML, /2 price reports/u);
   assert.match(panel.innerHTML, /Second Yard/u);
   assert.doesNotMatch(panel.innerHTML, /Hill Yard/u);
-  assert.match(prompts.at(-1).text, /At Nearby, the reported price was 12 rupees per kilo\./u);
+  assert.match(prompts.at(-1).text, /Nearby, 12 rupees per kilo, less than 1 km away\./u);
   assert.doesNotMatch(prompts.at(-1).text, /FAQ|\?\./u);
   assert.match(panel.innerHTML, /FAQ/u);
   guide.changeRadius(100);
@@ -357,6 +372,15 @@ test('Wispr Flow text insertion drives the live guide from place to take-home co
   assert.match(panel.innerHTML, /₹4,000/u);
   assert.match(panel.innerHTML, /₹1,200 more at the mandi/u);
   assert.match(prompts.at(-1).text, /you could take home 5,200 rupees after costs\./u);
+  assert.match(prompts.at(-1).text, /^1,200 rupees more at the mandi\./u);
+  assert.doesNotMatch(prompts.at(-1).text, /AGMARKNET report|The report is from|six hundred|two hundred/u);
   assert.match(panel.innerHTML, /id="guide-answer"/u);
   assert.doesNotMatch(panel.innerHTML, /type="submit"/u);
+
+  guide.close();
+  priceRows = [...records, { ...market, id: 'alternate', variety: 'Hybrid', grade: 'Grade A', paisePerQuintal: 125000 }];
+  await guide.start();
+  for (const answer of ['Hyderabad', 'Carrot', 'yes', 'Nearby']) await dictate(answer);
+  assert.match(prompts.at(-1).text, /Reports for Nearby\. Option 1\. Hybrid, Grade A, 12\.5 rupees per kilo\./u);
+  assert.match(prompts.at(-1).text, /Option 2\. Local, FAQ, 12 rupees per kilo\. Say a report number\./u);
 });

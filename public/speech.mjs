@@ -13,6 +13,24 @@ export function joinNarration(lines) {
   return lines.filter(Boolean).map(line => /[.!?…।]$/u.test(line) ? line : line + '.').join(' ');
 }
 
+const amounts = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
+
+export function comparisonNarration(market, local, total, wording, labels) {
+  const money = value => amounts.format(value / 100) + ' ' + labels.ttsRupees;
+  const lines = [];
+  if (total.difference !== null) {
+    const difference = total.difference;
+    lines.push(difference === 0 ? labels.same :
+      money(Math.abs(difference)) + ' ' + (difference > 0 ? labels.more : labels.less));
+  }
+  if (total.net === null) lines.push(wording.mandiBeforeCosts(market, money(total.gross)), labels.ttsMissing);
+  else lines.push(wording.mandiAmount(market, money(total.net)));
+  if (local.net !== null) lines.push(wording.localAmount(money(local.net)));
+  else lines.push(local.gross === null ? labels.noOffer : labels.addLocalCosts);
+  if (local.net < 0 || total.net < 0) lines.push(labels.belowZero);
+  return lines;
+}
+
 export function createNarration(host, status) {
   const synthesis = host.speechSynthesis;
   let speaking;

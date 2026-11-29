@@ -1,5 +1,5 @@
 import { createConversation, marketReadBatchSize } from './conversation.mjs';
-import { createNarration, joinNarration } from './speech.mjs';
+import { comparisonNarration, createNarration, joinNarration } from './speech.mjs';
 import { crops, estimateMarket, lotGrams, regions } from './domain.mjs';
 import { fetchLocationIndex, fetchNearbyPrices, requestDeviceLocation, searchIndiaPlaces } from './nearby.mjs';
 import { guidedStrings, strings } from './strings.mjs';
@@ -41,7 +41,6 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const T = wording();
     return row.approximateMarket ? T.marketArea : T.distance(Math.round(row.distanceKm));
   }
-  function speechMoney(value) { return number.format(value / 100) + ' ' + base().ttsRupees; }
   function reportDate(value) {
     return new Intl.DateTimeFormat(lang() === 'te' ? 'te-IN' : 'en-IN', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value + 'T00:00:00Z'));
   }
@@ -50,16 +49,9 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const { row } = flow.state;
     const { local, total } = flow.summary();
     if (!total || total.net === null) return [];
-    const T = wording();
     const L = base();
-    const lines = [T.mandiAmount(spokenMarketName(marketName(row)), speechMoney(total.net))];
-    if (local.net !== null) lines.push(T.localAmount(speechMoney(local.net)));
-    else lines.push(L.noOffer);
-    if (total.difference !== null) lines.push(total.difference === 0 ? L.same :
-      speechMoney(Math.abs(total.difference)) + ' ' + (total.difference > 0 ? L.more : L.less));
-    if (flow.state.data.kind !== 'demo') {
-      lines.push(T.spokenReportDate(reportDate(row.date)), L.resultCopy);
-    }
+    const lines = comparisonNarration(spokenMarketName(marketName(row)), local, total, wording(), L);
+    if (flow.state.data.kind !== 'demo') lines.push(L.resultCopy);
     return lines;
   }
 
@@ -80,7 +72,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
       scope: () => T.scope(crops[lot.crop][lang()], tour ? regions[lot.region][lang()] : placeName(origin)),
       region: () => T.askLocation,
       unavailable: () => tour ? T.tourUnavailable : emptyResult.detail,
-      markets: () => T.markets(moreToRead) + (tour ? '' : ' ' + T.radiusVoice),
+      markets: () => T.markets(moreToRead) + (!tour && readPage === 0 ? ' ' + T.radiusVoice : ''),
       marketChoice: () => T.marketChoice(moreToRead),
       marketCheck: () => T.marketCheck(marketName(row), row.variety, row.grade),
       confirmChange: () => {
@@ -108,6 +100,8 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const grams = lotGrams(lot);
     const prices = list.map((market, index) => ({
       index: index + 1, name: marketName(market),
+      distance: market.distanceKm == null ? '' : marketDistance(market),
+      variety: market.variety, grade: market.grade,
       detail: [market.variety, market.grade, data.kind !== 'demo' ? reportDate(market.date) : '',
         market.distanceKm == null ? '' : marketDistance(market), market.cached ? L.cachedTitle : ''].filter(Boolean).join(' · '),
       rate: number.format(market.paisePerQuintal / 10000),
@@ -119,16 +113,24 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const marketSummary = ['crop', 'unavailable'].includes(stage) && marketsInRange?.length ?
       T.nearbyMarketSummary(marketsInRange.length, placeName(origin), marketsInRange.slice(0, 3).map(marketName).join(', ')) : '';
     const partial = data?.partial && stage === 'markets';
-    const narration = [source, stage === 'markets' && filters ? T.spokenRange(radius) : '', partial ? T.partial : '',
-      stage === 'crop' ? marketSummary : ''];
+    const firstBatch = stage === 'markets' && readPage === 0;
+    const narration = [firstBatch || (tour && stage === 'result') ? source : '',
+      firstBatch && filters ? T.spokenRange(radius) : '', firstBatch && partial ? T.partial : ''];
+    if (stage === 'marketChoice') narration.push(T.spokenReportsFor(spokenMarketName(prices[0].name)));
     const readStart = readPage * marketReadBatchSize;
     for (const price of prices.slice(readStart, readStart + marketReadBatchSize)) {
-      narration.push(T.spokenPrice(price.index, spokenMarketName(price.name), price.rate));
+      if (stage === 'marketChoice') {
+        narration.push(T.spokenReportOption(price.index, price.variety || L.noVariety, price.grade || L.noGrade, price.rate));
+      } else {
+        narration.push(T.spokenPrice(price.index, spokenMarketName(price.name), price.rate, price.distance));
+      }
     }
-    if (stage === 'marketCheck' && data.kind !== 'demo') narration.push(T.spokenReportDate(reportDate(row.date)));
+    if (stage === 'marketCheck' && data.kind !== 'demo') {
+      if (row.cached) narration.push(L.cachedTitle);
+      narration.push(T.spokenReportDate(reportDate(row.date)));
+    }
     if (stage === 'result') narration.push(...resultText());
     narration.push(question);
-    if (stage === 'unavailable') narration.push(marketSummary);
     return { question, feedback, source, prices, filters, emptyResult, partial, searchSummary, marketSummary, narration: joinNarration(narration) };
   }
 
