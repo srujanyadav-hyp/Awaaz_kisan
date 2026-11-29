@@ -181,7 +181,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
       </div>
       <p id="guide-audio-error" class="field-hint" role="status" ${audioMissing ? '' : 'hidden'}>${escape(T.noAudio)}</p>
       ${stage !== 'loading' && !findingLocation ? `<form id="guide-form" class="guide-form"><p id="guide-wispr-hint" class="field-hint">${escape(T.wisprHint)}</p>
-         <label for="guide-answer">${escape(T.answer)}</label><div><input id="guide-answer" type="text" maxlength="300" spellcheck="false" autocomplete="off" aria-describedby="guide-wispr-hint" dir="auto">
+         <label for="guide-answer">${escape(T.answer)}</label><div><input id="guide-answer" type="text" maxlength="300" lang="${lang() === 'te' ? 'te-IN' : 'en-IN'}" spellcheck="false" autocomplete="off" aria-describedby="guide-wispr-hint" dir="auto">
          <button class="button outline" type="submit">${escape(T.answer)}</button></div></form>` : ''}
       ${tour ? `<div class="guide-actions">${action(T.tourManual, 'example', '', 'text-btn')}</div>` : ''}
       </div>`;

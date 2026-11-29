@@ -204,14 +204,15 @@ test('spoken place names accept state-first order and exact gazetteer aliases', 
 
   const flow = createConversation(undefined, { live: true, resolvePlace: findIndiaPlaces });
   await flow.answer('தெரியாத ஊர்');
-  assert.equal(flow.state.issue, 'region');
+  assert.equal(flow.state.issue, 'unsupportedTranscript');
   await flow.answer('Andhra Pradesh, Visakhapatnam.');
   assert.equal(flow.state.stage, 'crop');
   assert.equal(flow.state.issue, '');
   flow.reset();
   await flow.answer('ஆந்திரப் பிரதேசம், விசாகப்பட்டினம்.');
   assert.equal(flow.state.stage, 'crop');
-  assert.equal(flow.state.lastAnswer, 'ஆந்திரப் பிரதேசம், விசாகப்பட்டினம்.');
+  assert.equal(flow.state.origin.label, 'Visakhapatnam');
+  assert.equal(flow.state.lastAnswer, '');
 });
 
 test('ambiguous towns stay unconfirmed until a district or state identifies one', async () => {

@@ -188,8 +188,9 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     const raw = cleanTranscript(input);
     const text = clean(raw);
     if (!text || state.stage === 'loading') return '';
-    state.lastAnswer = raw;
-    state.issue = live && state.stage === 'region' ? '' : transcriptIssue(raw);
+    const scriptIssue = transcriptIssue(raw);
+    state.lastAnswer = scriptIssue ? '' : raw;
+    state.issue = live && state.stage === 'region' ? '' : scriptIssue;
     if (state.issue) return '';
     if (/^(?:stop(?: listening)?|pause|ఆపు|ఆపండి)$/u.test(text)) return 'stop';
     if (/^(?:english|switch to english|ఇంగ్లీష్|ఆంగ్లం)$/u.test(text)) return 'en';
@@ -254,9 +255,9 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
       if (Array.isArray(found)) {
         if (found.length === 1) return setOrigin(found[0]);
         state.placeCandidates = found;
-        state.issue = found.length ? 'ambiguousPlace' : 'region';
+        state.issue = found.length ? 'ambiguousPlace' : scriptIssue || 'region';
       } else if (found) setOrigin(found);
-      else state.issue = 'region';
+      else state.issue = scriptIssue || 'region';
       return '';
     }
     if (live && ['crop', 'scope'].includes(stage) && parsed.cropNeedsType) return askRiceType(parsed);

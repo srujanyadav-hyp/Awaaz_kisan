@@ -325,7 +325,7 @@ function voiceWorkspace() {
   return `<form id="voice-form" class="editor result-editor">
     <div class="field"><label for="voice-entry">${e(L.speakChanges)}</label>
       <p class="field-hint" id="change-guide">${e(L.voiceChangeHint)} ${e(L.flowHint)}</p>
-      <textarea id="voice-entry" rows="2" maxlength="1200" aria-describedby="change-guide">${e(voiceDraft)}</textarea></div>
+      <textarea id="voice-entry" rows="2" maxlength="1200" lang="${lang === 'te' ? 'te-IN' : 'en-IN'}" aria-describedby="change-guide">${e(voiceDraft)}</textarea></div>
     <div class="primary-actions"><button type="submit" class="button outline">${e(L.voiceReview)}</button>
       ${action(L.voiceCancel, 'voice-close')}</div>
     ${voiceIssue ? errorText('voice-issue', voiceIssue) : ''}
@@ -726,6 +726,7 @@ function reviewVoice() {
   voiceIssue = '';
   const languageIssue = transcriptIssue(voiceDraft);
   if (languageIssue) {
+    voiceDraft = '';
     voiceIssue = guidedStrings[lang][languageIssue];
     drawStage();
     return by('voice-entry').focus();

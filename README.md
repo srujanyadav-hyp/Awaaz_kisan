@@ -22,7 +22,7 @@ Open [http://127.0.0.1:4173](http://127.0.0.1:4173). The app has no external pac
 
 ## Use the voice guide
 
-1. Open Wispr Flow on your device and select your dictation language there. Select **English** or **తెలుగు** on the website for the questions and read-aloud results. Tap **Start with Wispr Flow**.
+1. In Wispr Flow, turn off Auto-detect and select the language you plan to speak for this run. On Mac, open **Settings → General → Languages**, select Telugu or English, and click **Save and close**. Select **English** or **తెలుగు** on the website for the questions and read-aloud results. Tap **Start with Wispr Flow**.
 2. Allow location if you want a search from your device. If location is unavailable or declined, dictate your town or village. If places share a name, dictate the district or state as well.
 3. Use the Wispr Flow shortcut or keyboard to dictate one answer per question. The guide advances when Wispr Flow inserts a complete answer. Say your crop and confirm the lookup. Results show the highest reported rate first, with the report date, grade and approximate straight-line distance. Dictate “50 kilometres” or “100 kilometres” to change the default 100 km range.
 4. Dictate a mandi name or option number. Confirm the variety and grade, then answer about weight, offer and costs. Say “skip” if you lack a trader offer or “zero” for an expense you do not pay. Dictate “change offer” to revise the comparison, “stop” to pause read-aloud or “repeat” to resume it.

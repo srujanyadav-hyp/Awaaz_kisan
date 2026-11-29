@@ -186,7 +186,7 @@ test('Tamil and other unsupported scripts preserve the current question and conf
   await turns(flow, [['Hyderabad', 'crop'], ['கேரட்', 'crop']]);
   assert.equal(flow.state.issue, 'unsupportedTranscript');
   assert.equal(flow.state.lot.crop, '');
-  assert.equal(flow.state.lastAnswer, 'கேரட்');
+  assert.equal(flow.state.lastAnswer, '');
   await turns(flow, [['गाजर', 'crop']]);
   assert.equal(flow.state.issue, 'unsupportedTranscript');
   await turns(flow, [['పదహారు కేజీల క్యారెట్లు. వ్యాపారి కేజీకి పందొమ్మిది రూపాయలు ఇస్తారు.', 'scope']]);
@@ -293,8 +293,16 @@ test('Wispr Flow text insertion drives the live guide from place to take-home co
   language = 'te';
   guide.languageChanged();
   assert.equal(prompts.at(-1).lang, 'te-IN');
+  assert.match(panel.innerHTML, /id="guide-answer"[^>]*lang="te-IN"/u);
+  await dictate('அன்னம்.');
+  assert.match(panel.innerHTML, /మీరు ఏ పంట అమ్ముతున్నారు/u);
+  assert.match(panel.innerHTML, /Wispr Flow పంపిన జవాబు చదవలేకపోయాం/u);
+  assert.doesNotMatch(panel.innerHTML, /அன்னம்|guide-answer-summary/u);
+  assert.match(prompts.at(-1).text, /Wispr Flow పంపిన జవాబు/u);
+  assert.doesNotMatch(prompts.at(-1).text, /அன்னம்/u);
   await dictate('క్యారెట్', 'insertText');
   assert.match(panel.innerHTML, /క్యారెట్/u);
+  assert.doesNotMatch(panel.innerHTML, /Wispr Flow పంపిన జవాబు/u);
   language = 'en';
   guide.languageChanged();
   assert.equal(prompts.at(-1).lang, 'en-IN');
