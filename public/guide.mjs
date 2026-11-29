@@ -65,12 +65,14 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
   function display() {
     const T = wording();
     const L = base();
-    const { stage, lot, row, data, options, candidates, proposal, issue, page, origin, radius } = flow.state;
+    const { stage, lot, row, data, options, candidates, proposal, issue, page, origin, radius, nearbyMarkets } = flow.state;
     const list = stage === 'marketChoice' ? candidates : options;
     const visible = ['markets', 'marketChoice'].includes(stage) ? list.slice(page * 3, page * 3 + 3) : [];
     const source = tour ? T.demo : !data || data.kind === 'unavailable' || !['markets', 'marketChoice', 'marketCheck', 'result'].includes(stage) ? '' :
       { demo: T.demo, official: L.officialTitle, cached: L.cachedTitle, snapshot: L.archiveTitle }[data.kind];
-    const unavailableReason = data?.rows.length ? 'outside-radius' : data?.reason;
+    const unavailableReason = data?.rows.length && data.partial ? 'partial-feed' :
+      data?.rows.length && nearbyMarkets ? 'no-nearby-reports' :
+      data?.rows.length ? 'outside-radius' : data?.reason;
     const emptyResult = stage === 'unavailable' && !tour ? T.nearbyUnavailable(
       unavailableReason, radius, crops[lot.crop][lang()], lot.crop === 'crop-3') : null;
     const question = findingLocation ? T.findingLocation : ({
@@ -112,15 +114,20 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     }));
     const filters = !tour && Boolean(data) && ['markets', 'unavailable'].includes(stage);
     const searchSummary = filters && origin ? T.searchSummary(radius, placeName(origin), origin.approximate, stage === 'markets') : '';
+    const marketsInRange = nearbyMarkets?.filter(market => market.distanceKm <= radius);
+    const marketSummary = ['crop', 'unavailable'].includes(stage) && marketsInRange?.length ?
+      T.nearbyMarketSummary(marketsInRange.length, placeName(origin), marketsInRange.slice(0, 3).map(marketName).join(', ')) : '';
     const partial = data?.partial && stage === 'markets';
-    const narration = [source, stage === 'markets' && filters ? T.spokenRange(radius) : '', partial ? T.partial : ''];
+    const narration = [source, stage === 'markets' && filters ? T.spokenRange(radius) : '', partial ? T.partial : '',
+      stage === 'crop' ? marketSummary : ''];
     for (const price of prices) {
       narration.push(T.spokenPrice(price.index, spokenMarketName(price.name), price.rate));
     }
     if (stage === 'marketCheck' && data.kind !== 'demo') narration.push(T.spokenReportDate(reportDate(row.date)));
     if (stage === 'result') narration.push(...resultText());
     narration.push(question);
-    return { question, feedback, source, prices, filters, emptyResult, partial, searchSummary, narration: joinNarration(narration) };
+    if (stage === 'unavailable') narration.push(marketSummary);
+    return { question, feedback, source, prices, filters, emptyResult, partial, searchSummary, marketSummary, narration: joinNarration(narration) };
   }
 
   function drawStatus() {
@@ -141,7 +148,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const L = base();
     const { stage, lastAnswer, row, data, radius, issue } = flow.state;
     const languageHelp = issue === 'unsupportedTranscript';
-    const { question, feedback, source, prices, filters, emptyResult, partial, searchSummary } = display();
+    const { question, feedback, source, prices, filters, emptyResult, partial, searchSummary, marketSummary } = display();
     const { local, total } = flow.summary();
     const difference = total?.difference;
     panel.innerHTML = `<div class="guide-top"><span class="guide-label">${icon('mic')}${escape(tour ? T.tour : T.started)}</span>
@@ -150,6 +157,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
       ${source ? `<p class="source-note ${tour ? 'demo-note' : ''}">${escape(source)}</p>` : ''}
       <h1 id="stage-heading" tabindex="-1">${escape(({ result: L.compareTitle, markets: tour ? T.practiceTitle : T.nearbyTitle, marketChoice: T.reportTitle })[stage] || emptyResult?.title || question)}</h1>
       ${emptyResult ? `<p class="field-hint">${escape(question)}</p>` : ''}
+      ${marketSummary ? `<p class="field-hint">${escape(marketSummary)}</p>` : ''}
       ${filters ? `<p class="field-hint">${escape(searchSummary)}</p>
         <div class="guide-actions">${[50, 100].map(km => action(T.radiusLabel(km), 'guide-radius', '', 'button outline', 'data-radius="' + km + '" aria-pressed="' + (radius === km) + '"')).join('')}</div>
         ${partial ? `<p class="field-hint">${escape(T.partial)}</p>` : ''}` : ''}
@@ -199,9 +207,9 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     audioMissing = false;
     speech.stop();
     flow = tour ? createConversation() : createConversation(
-      (crop, origin, _source, signal) => index ? fetchNearbyPrices(crop, origin, index, signal) :
+      (crop, origin, _source, signal, markets) => index ? fetchNearbyPrices(crop, origin, index, signal, fetch, markets) :
         { kind: 'unavailable', reason: 'location-unavailable', rows: [] },
-      { live: true, resolvePlace: async text => {
+      { live: true, findMarkets: origin => index?.nearbyMarkets(origin) ?? null, resolvePlace: async text => {
         const matches = await searchIndiaPlaces(text);
         return matches.length ? matches : index?.resolvePlace(text);
       } },

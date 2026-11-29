@@ -58,14 +58,14 @@ function findMarket(raw, options) {
   }));
 }
 
-export function createConversation(load = fetchPriceData, { live = false, resolvePlace = () => null } = {}) {
+export function createConversation(load = fetchPriceData, { live = false, resolvePlace = () => null, findMarkets = () => null } = {}) {
   let state;
   let pendingRequest;
   function reset() {
     pendingRequest?.abort();
     pendingRequest = null;
     state = { stage: live ? 'region' : 'crop', lot: empty(), source: live ? 'government' : 'demo',
-      origin: null, radius: 100, data: null, options: [], candidates: [], placeCandidates: [],
+      origin: null, nearbyMarkets: null, radius: 100, data: null, options: [], candidates: [], placeCandidates: [],
       row: null, proposal: null, editing: '', offerSkipped: false, costMemory: new Map(), localCost: null,
       riceQuestion: null, page: 0, issue: '', lastAnswer: '' };
   }
@@ -74,6 +74,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
   function setOrigin(origin) {
     if (state.stage !== 'region' || !origin) return;
     state.origin = origin;
+    state.nearbyMarkets = findMarkets(origin);
     state.placeCandidates = [];
     state.stage = state.lot.crop ? 'scope' : 'crop';
   }
@@ -113,7 +114,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     state.candidates = [];
     state.page = 0;
     let data;
-    try { data = await load(crop, live ? state.origin : region, source, request.signal); }
+    try { data = await load(crop, live ? state.origin : region, source, request.signal, state.nearbyMarkets); }
     catch { data = { kind: 'unavailable', reason: 'feed-unavailable', rows: [] }; }
     if (request.signal.aborted) return;
     pendingRequest = null;
@@ -198,6 +199,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     if (!live && /^(?:try (?:the )?(?:fictional )?example|(?:fictional )?example|ఊహాత్మక ఉదాహరణ|ఉదాహరణ)$/u.test(text)) return startTour();
     if (live && /^(?:change (?:my )?(?:place|location|town)|ప్రాంతం మార్చండి)$/u.test(text)) {
       state.origin = null;
+      state.nearbyMarkets = null;
       state.placeCandidates = [];
       state.data = null;
       state.options = [];
@@ -260,7 +262,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     if (live && ['crop', 'scope'].includes(stage) && parsed.cropNeedsType) return askRiceType(parsed);
     if (live && stage === 'crop' && !state.editing) {
       if (!parsed.lot.crop || parsed.issues.crop) { state.issue = cropIssue; return ''; }
-      state.lot.crop = parsed.lot.crop;
+      apply({ crop: parsed.lot.crop });
       keepSpokenSaleDetails(parsed);
       state.stage = 'scope';
       return '';
@@ -308,7 +310,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     }
     if (stage === 'unavailable') {
       if (/^(?:change crop|పంట మార్చండి)$/u.test(text)) {
-        state.editing = stage;
+        state.editing = live ? '' : stage;
         state.stage = 'crop';
         return '';
       }

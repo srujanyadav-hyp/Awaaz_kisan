@@ -44,8 +44,9 @@ export function createServer({ key = process.env.DATA_GOV_IN_API_KEY, provider =
       const url = new URL(req.url, 'http://localhost');
       if (url.pathname === '/health') return json(200, { ok: true });
       if (url.pathname === '/api/status') return json(200, { governmentFeedConfigured: Boolean(key?.trim()) });
-      if (url.pathname === '/market-locations.json') {
-        const file = new URL('./data/market-locations.json', import.meta.url);
+      if (['/market-locations.json', '/market-directory.json'].includes(url.pathname)) {
+        const name = url.pathname === '/market-directory.json' ? 'agmarknet-market-directory.json' : 'market-locations.json';
+        const file = new URL('./data/' + name, import.meta.url);
         return send(200, 'application/json; charset=utf-8', await readFile(file), 'no-cache');
       }
       if (url.pathname === '/api/places') {

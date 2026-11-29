@@ -137,6 +137,9 @@ test('HTTP entry points serve the no-secret app, status, validation and labeled 
   const locations = await fetch(base + '/market-locations.json');
   assert.equal(locations.status, 200);
   assert.ok((await locations.json()).length > 1000);
+  const directory = await (await fetch(base + '/market-directory.json')).json();
+  assert.ok(directory.markets.some(([id, state, district, market]) => id === 964 &&
+    state === 'Andhra Pradesh' && district === 'Nandyal' && market === 'Nandyal APMC'));
   const stateLookUp = base + '/api/prices?state=Telangana&crop=onion';
   const stateResult = await (await fetch(stateLookUp)).json();
   assert.equal(stateResult.reason, 'not-configured');

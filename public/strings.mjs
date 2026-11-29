@@ -149,9 +149,10 @@ export const guidedStrings = {
     distance: km => km === 0 ? 'less than 1 km away' : `about ${km} km away`,
     marketArea: 'Approximate market area',
     searchSummary: (km, place, approx, ranked) => `Within ${km} km of ${place}${approx ? ' (approximate)' : ''}.${ranked ? ' Straight-line distance. Highest reported rate first.' : ''}`,
+    nearbyMarketSummary: (count, place, closest) => `${count} mapped ${count === 1 ? 'mandi' : 'mandis'} near ${place}. Closest: ${closest}.`,
     partial: 'One or more areas could not be checked. These are the available reports.',
     nearbyUnavailable: (reason, radius, crop, milledRice) => {
-      const change = milledRice && radius === 100 && ['no-records', 'outside-radius'].includes(reason) ?
+      const change = milledRice && radius === 100 && ['no-records', 'no-nearby-reports', 'outside-radius'].includes(reason) ?
         'If the husk is still on, say “paddy”.' : 'Say “change crop” or “change location”.';
       const [title, detail] = ({
         'unverified-price-unit': ['Price unit unclear', `AGMARKNET’s price unit for ${crop} could not be verified. ${change}`],
@@ -161,6 +162,7 @@ export const guidedStrings = {
         'outside-coverage': ['Market area unknown', 'Say “change location” to give your nearest town.'],
         'location-unavailable': ['Market map unavailable', 'Reopen the guide to try again.'],
         'unmapped-reports': ['Market location missing', `AGMARKNET reported ${crop} prices, but some markets could not be placed on the map. ${change}`],
+        'no-nearby-reports': [`No nearby ${crop.toLowerCase()} prices`, `None of the mapped mandis within ${radius} km have a ${crop.toLowerCase()} price in the current government feed. ${radius === 50 ? 'Say “one hundred kilometres” to widen the search.' : change}`],
         'outside-radius': ['No reports in range', `Mapped reports for ${crop} are farther away. ${radius === 50 ? 'Say “one hundred kilometres” to widen the search.' : change}`],
       })[reason] || ['No price reports found', `AGMARKNET returned no reports for ${crop} in the areas checked. ${change}`];
       return { title, detail };
@@ -220,9 +222,10 @@ export const guidedStrings = {
     distance: km => km === 0 ? '1 కి.మీ. లోపు' : `దాదాపు ${km} కి.మీ. దూరం`,
     marketArea: 'మండీ ప్రాంతం సుమారుగా',
     searchSummary: (km, place, approx, ranked) => `${place} నుండి ${km} కి.మీ. లోపు${approx ? ' (సుమారు)' : ''}.${ranked ? ' సరళ రేఖ దూరం. ఎక్కువ నమోదైన ధర ముందు.' : ''}`,
+    nearbyMarketSummary: (count, place, closest) => `${place} దగ్గర మ్యాప్‌లో ${count} ${count === 1 ? 'మండీ ఉంది' : 'మండీలు ఉన్నాయి'}. దగ్గరి మండీలు: ${closest}.`,
     partial: 'కొన్ని ప్రాంతాలను చూడలేకపోయాం. అందుబాటులో ఉన్న నివేదికలు ఇవి.',
     nearbyUnavailable: (reason, radius, crop, milledRice) => {
-      const change = milledRice && radius === 100 && ['no-records', 'outside-radius'].includes(reason) ?
+      const change = milledRice && radius === 100 && ['no-records', 'no-nearby-reports', 'outside-radius'].includes(reason) ?
         'పొట్టు ఇంకా ఉంటే “వడ్లు” అని చెప్పండి.' : '“పంట మార్చండి” లేదా “ప్రాంతం మార్చండి” అనండి.';
       const [title, detail] = ({
         'unverified-price-unit': ['ధర కొలత స్పష్టంగా లేదు', `${crop} ధర ఏ కొలతకు ఇచ్చారో నిర్ధారించలేకపోయాం. ${change}`],
@@ -232,6 +235,7 @@ export const guidedStrings = {
         'outside-coverage': ['మండీ ప్రాంతం తెలియదు', 'దగ్గరి ఊరు చెప్పడానికి “ప్రాంతం మార్చండి” అనండి.'],
         'location-unavailable': ['మండీ మ్యాప్ అందుబాటులో లేదు', 'గైడ్‌ను మళ్లీ తెరిచి చూడండి.'],
         'unmapped-reports': ['మండీల స్థానాలు దొరకలేదు', `ప్రభుత్వం ${crop} ధరలు ఇచ్చింది. కొన్ని మండీల స్థానాలు మ్యాప్‌లో దొరకలేదు. ${change}`],
+        'no-nearby-reports': [`దగ్గరలో ${crop} ధరలు దొరకలేదు`, `${radius} కిలోమీటర్ల లోపు మ్యాప్‌లో ఉన్న మండీలకు ప్రభుత్వ ఫీడ్‌లో ${crop} ధరలు లేవు. ${radius === 50 ? 'పరిధి పెంచడానికి “వంద కిలోమీటర్లు” అనండి.' : change}`],
         'outside-radius': ['ఈ దూరంలో ధరలు దొరకలేదు', `${crop} ధరలు ఇచ్చిన మండీలు ఇంకా దూరంలో ఉన్నాయి. ${radius === 50 ? 'పరిధి పెంచడానికి “వంద కిలోమీటర్లు” అనండి.' : change}`],
       })[reason] || ['ధరల నివేదికలు దొరకలేదు', `వెతికిన ప్రాంతాల్లో ${crop} ధరల ప్రభుత్వ నివేదికలు దొరకలేదు. ${change}`];
       return { title, detail };

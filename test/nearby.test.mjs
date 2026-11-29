@@ -75,6 +75,45 @@ test('empty searches distinguish missing market locations, distance and feed cov
   assert.equal((await get([], 'partial-feed')).reason, 'partial-feed');
 });
 
+test('Nandyal is found before the crop and remains known when nearby markets have no carrot report', async () => {
+  const { findIndiaPlaces } = await import('../india-places.mjs');
+  const { markets } = JSON.parse(readFileSync(new URL('../data/agmarknet-market-directory.json', import.meta.url)));
+  const points = JSON.parse(readFileSync(new URL('../data/market-locations.json', import.meta.url)));
+  const published = makeLocationIndex(points, markets);
+  const requestedCrops = [];
+  const flow = createConversation((crop, place, _source, signal, nearbyMarkets) =>
+    fetchNearbyPrices(crop, place, published, signal, async path => {
+      const query = new URL(path, 'https://example.com').searchParams;
+      requestedCrops.push(query.get('crop'));
+      if (query.get('state') === 'Andhra Pradesh' && crop === 'paddy') {
+        return Response.json({ kind: 'official', rows: [{
+          ...row('Nandyal APMC', 245500, 'Andhra Pradesh'), district: 'Nandyal', commodity: 'Paddy(Common)',
+        }] });
+      }
+      if (query.get('state') === 'Telangana' && crop === 'carrot') {
+        return Response.json({ kind: 'official', rows: [row('Unmapped Hyderabad market', 330000)] });
+      }
+      return Response.json({ kind: 'unavailable', reason: 'no-records', rows: [] });
+    }, nearbyMarkets), { live: true, resolvePlace: findIndiaPlaces, findMarkets: published.nearbyMarkets });
+  await flow.answer('Nandyal');
+  assert.equal(flow.state.issue, 'ambiguousPlace');
+  await flow.answer('Andhra Pradesh');
+  assert.equal(flow.state.stage, 'crop');
+  assert.equal(flow.state.nearbyMarkets[0].id, 964);
+  assert.deepEqual(requestedCrops, []);
+  await flow.answer('క్యారెట్');
+  await flow.answer('అవును');
+  assert.equal(flow.state.data.reason, 'no-nearby-reports');
+  assert.equal(flow.state.nearbyMarkets[0].market, 'Nandyal APMC');
+  assert.deepEqual(flow.state.options, []);
+  await flow.answer('పంట మార్చండి');
+  await flow.answer('వడ్లు');
+  await flow.answer('అవును');
+  await flow.answer('50 km');
+  assert.equal(flow.state.stage, 'markets');
+  assert.equal(flow.state.options[0].market, 'Nandyal APMC');
+});
+
 test('Visakhapatnam Rice survives market matching with a labelled area and a district check', async () => {
   const { findIndiaPlaces } = await import('../india-places.mjs');
   const [vizag, ...otherPlaces] = await findIndiaPlaces('Visakhapatnam, Andhra Pradesh');
