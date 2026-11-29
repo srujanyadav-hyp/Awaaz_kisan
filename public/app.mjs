@@ -834,6 +834,7 @@ document.addEventListener('click', event => {
       drawStage();
       return by('workspace').scrollIntoView({ block: 'start', behavior: 'instant' });
     case 'guide-location-skip': return guide.skipLocation();
+    case 'guide-input-mode': return guide.toggleTyping();
     case 'guide-radius': return guide.changeRadius(Number(link.dataset.radius));
     case 'guide-close':
       guide.close();

@@ -31,7 +31,7 @@ For a reproducible practice run, open the separate **Practice tour** and dictate
 
 ## Wispr Flow and device support
 
-Wispr Flow handles all farmer dictation and inserts the resulting text into the focused website field. The website blocks browser microphone access and uses speech synthesis for read-aloud output. If the device lacks a matching reading voice, the prompt stays visible. When Wispr inserts text without an automatic submission, use **Answer** or Enter. [Wispr Flow dictation guide](https://docs.wisprflow.ai/articles/6409258247-starting-your-first-dictation) · [Wispr Flow language settings](https://docs.wisprflow.ai/articles/3191899797-use-flow-with-multiple-languages)
+Wispr Flow inserts dictation into the focused **Ready for Wispr Flow** area and complete answers advance automatically. Tap that area to bring up the Flow keyboard on a phone. Use **Type instead** to open the text field and submit with Enter or **Answer**. The website blocks browser microphone access and uses speech synthesis for read-aloud output. [Wispr Flow dictation guide](https://docs.wisprflow.ai/articles/6409258247-starting-your-first-dictation) · [Wispr Flow language settings](https://docs.wisprflow.ai/articles/3191899797-use-flow-with-multiple-languages)
 
 Transcript interpretation and distance calculation happen in the browser. Named place lookup sends the town name to the app server. Live price requests send the crop and states that may have a nearby mapped mandi. Device coordinates stay in the browser.
 

@@ -15,6 +15,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
   let skipDeviceLocation;
   let flow;
   let active = false;
+  let typing = false;
   let muted = false;
   let audioMissing = false;
   let phase = 'waiting';
@@ -177,14 +178,22 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
         ${difference == null ? '' : `<p class="guide-difference">${escape(difference === 0 ? L.same : money(Math.abs(difference)) + ' ' + (difference > 0 ? L.more : L.less))}</p>`}
         ${data.kind === 'demo' ? '' : `<p class="field-hint">${escape([T.reported + ' ' + reportDate(row.date), marketDistance(row), L.resultCopy].join('. '))}</p>`}
         <p class="field-hint">${escape(question)}</p>` : ''}
-      <div class="guide-state" ${findingLocation ? 'hidden' : ''}>
-        <p id="guide-status" role="status"></p>
-        ${lastAnswer ? `<p class="guide-answer-summary"><strong>${escape(T.heard)}:</strong> <bdi class="notranslate" translate="no">${escape(lastAnswer)}</bdi></p>` : ''}
-      </div>
       <p id="guide-audio-error" class="field-hint" role="status" ${audioMissing ? '' : 'hidden'}>${escape(T.noAudio)}</p>
-      ${stage !== 'loading' && !findingLocation ? `<form id="guide-form" class="guide-form"><p id="guide-wispr-hint" class="field-hint">${escape(T.wisprHint)}</p>
-         <label for="guide-answer">${escape(T.answer)}</label><div><input id="guide-answer" type="text" maxlength="300" lang="${lang() === 'te' ? 'te-IN' : 'en-IN'}" spellcheck="false" autocomplete="off" aria-describedby="guide-wispr-hint" dir="auto">
-         <button class="button outline" type="submit">${escape(T.answer)}</button></div></form>` : ''}
+      ${stage !== 'loading' && !findingLocation ? `<form id="guide-form" class="guide-form" data-mode="${typing ? 'typing' : 'voice'}">
+        <div class="guide-dictation">
+          <p id="guide-status" role="status"></p>
+          <p id="guide-answer-hint" class="field-hint">${escape(typing ? T.typingHint : T.wisprHint)}</p>
+          <label for="guide-answer"${typing ? '' : ' class="sr-only"'}>${escape(typing ? T.answer : T.dictateAnswer)}</label>
+          <div class="guide-answer-field">
+            <input id="guide-answer" type="text" maxlength="300" lang="${lang() === 'te' ? 'te-IN' : 'en-IN'}" spellcheck="false" autocomplete="off" aria-describedby="guide-answer-hint" dir="auto">
+            ${typing ? `<button class="button outline" type="submit">${escape(T.answer)}</button>` : ''}
+          </div>
+        </div>
+        <div class="guide-answer-tools">
+          ${lastAnswer ? `<p class="guide-answer-summary"><strong>${escape(T.heard)}:</strong> <bdi class="notranslate" translate="no">${escape(lastAnswer)}</bdi></p>` : ''}
+          ${action(typing ? T.voiceInstead : T.typeInstead, 'guide-input-mode', '', 'text-btn')}
+        </div>
+      </form>` : ''}
       ${tour ? `<div class="guide-actions">${action(T.tourManual, 'example', '', 'text-btn')}</div>` : ''}
       </div>`;
     drawStatus();
@@ -204,6 +213,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
   async function start({ practice = false } = {}) {
     if (active) return;
     active = true;
+    typing = false;
     tour = practice;
     muted = false;
     audioMissing = false;
@@ -248,6 +258,15 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     flow.setRadius(radius);
     render(true);
     currentQuestion();
+  }
+
+  function toggleTyping() {
+    if (!active || processing || findingLocation || flow.state.stage === 'loading') return;
+    const draft = panel.querySelector('#guide-answer').value;
+    typing = !typing;
+    render();
+    panel.querySelector('#guide-answer').value = draft;
+    focusAnswer();
   }
 
   async function submit(raw) {
@@ -297,7 +316,7 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
   });
   return {
     get active() { return active; },
-    start, skipLocation, changeRadius,
+    start, skipLocation, changeRadius, toggleTyping,
     languageChanged() {
       audioMissing = false;
       render();

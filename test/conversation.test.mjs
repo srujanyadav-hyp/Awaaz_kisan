@@ -301,6 +301,16 @@ test('Wispr Flow text insertion drives the live guide from place to take-home co
   await guide.start();
   assert.match(panel.innerHTML, /Which town or village/u);
   assert.match(panel.innerHTML, /id="guide-answer"/u);
+  assert.match(panel.innerHTML, /data-mode="voice"/u);
+  assert.doesNotMatch(panel.innerHTML, /type="submit"/u);
+  element.value = 'Hyderabad';
+  guide.toggleTyping();
+  assert.match(panel.innerHTML, /data-mode="typing"/u);
+  assert.match(panel.innerHTML, /type="submit"/u);
+  assert.equal(element.value, 'Hyderabad');
+  guide.toggleTyping();
+  assert.match(panel.innerHTML, /data-mode="voice"/u);
+  assert.doesNotMatch(panel.innerHTML, /type="submit"/u);
   await dictate('Hyderabad');
   language = 'te';
   guide.languageChanged();
@@ -348,4 +358,5 @@ test('Wispr Flow text insertion drives the live guide from place to take-home co
   assert.match(panel.innerHTML, /₹1,200 more at the mandi/u);
   assert.match(prompts.at(-1).text, /you could take home 5,200 rupees after costs\./u);
   assert.match(panel.innerHTML, /id="guide-answer"/u);
+  assert.doesNotMatch(panel.innerHTML, /type="submit"/u);
 });
