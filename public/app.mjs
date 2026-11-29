@@ -1,4 +1,5 @@
 import { crops, regions, sample, officialSource, parseTranscript, interpretUpdate, validateLot, calculateLocal, estimateMarket, fixed, discoveryGroups, indiaDate, lotGrams, transcriptIssue, units } from './domain.mjs';
+import { chooseNarrationVoice, joinNarration } from './speech.mjs';
 import { guidedStrings, strings } from './strings.mjs';
 import { createGuide } from './guide.mjs';
 
@@ -636,18 +637,15 @@ function speechLines() {
 function readResults() {
   if (speaking) return stopVoice();
   const synth = window.speechSynthesis;
-  const languageCode = lang === 'te' ? 'te' : 'en';
-  const voices = synth?.getVoices().filter(voice => voice.lang.toLowerCase().split(/[-_]/u)[0] === languageCode);
-  const voice = voices?.find(item => item.lang.toLowerCase().replace('_', '-') === languageCode + '-in') || voices?.[0];
+  const voice = chooseNarrationVoice(synth?.getVoices() ?? [], lang);
   voiceMessage = '';
   if (!voice || typeof window.SpeechSynthesisUtterance !== 'function') {
     voiceMessage = L.voiceUnavailable;
     return voiceButton();
   }
-  const utterance = new SpeechSynthesisUtterance(speechLines().join('. '));
+  const utterance = new SpeechSynthesisUtterance(joinNarration(speechLines()));
   utterance.lang = voice.lang;
   utterance.voice = voice;
-  utterance.rate = 0.9;
   const finish = error => {
     if (speaking !== utterance) return;
     speaking = null;

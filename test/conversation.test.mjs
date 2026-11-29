@@ -218,7 +218,13 @@ test('narration uses the selected language, stops cleanly and keeps a no-voice f
   const host = {
     SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
     speechSynthesis: {
-      getVoices: () => [{ lang: 'en-IN' }, { lang: 'te-IN' }],
+      getVoices: () => [
+        { lang: 'en-US', name: 'English Premium' },
+        { lang: 'en-IN', name: 'English Standard', default: true },
+        { lang: 'en-IN', name: 'Indian English Enhanced' },
+        { lang: 'te-IN', name: 'Telugu Standard', default: true },
+        { lang: 'te-IN', name: 'Telugu Natural' },
+      ],
       speak: utterance => spoken.push(utterance),
       cancel: () => { cancelled++; },
     },
@@ -226,9 +232,11 @@ test('narration uses the selected language, stops cleanly and keeps a no-voice f
   const narration = createNarration(host, status => statuses.push(status));
   narration.read('ఏ పంట?', 'te', () => assert.fail('Expected Telugu narration'));
   assert.equal(spoken.at(-1).lang, 'te-IN');
+  assert.equal(spoken.at(-1).voice.name, 'Telugu Natural');
   assert.equal(statuses.at(-1), 'speaking');
   narration.read('What crop?', 'en', () => assert.fail('Expected English narration'));
   assert.equal(spoken.at(-1).lang, 'en-IN');
+  assert.equal(spoken.at(-1).voice.name, 'Indian English Enhanced');
   assert.equal(cancelled, 1);
   spoken[0].onend();
   assert.equal(statuses.at(-1), 'speaking');
@@ -291,11 +299,18 @@ test('Wispr Flow text insertion drives the live guide from place to take-home co
   guide.languageChanged();
   assert.equal(prompts.at(-1).lang, 'en-IN');
   assert.match(panel.innerHTML, /Check prices for Carrot near Hyderabad/u);
-  for (const answer of ['yes', 'Nearby', 'yes', 'five hundred kilos', 'eight rupees per kg', 'zero', 'six hundred', 'two hundred']) {
+  await dictate('yes', 'insertReplacementText');
+  assert.match(prompts.at(-1).text, /At Nearby, the reported price was 12 rupees per kilo\./u);
+  assert.doesNotMatch(prompts.at(-1).text, /FAQ|\?\./u);
+  assert.match(panel.innerHTML, /FAQ/u);
+  await dictate('Nearby', 'insertReplacementText');
+  assert.match(prompts.at(-1).text, /The report is from .+2026\..+grade FAQ/u);
+  for (const answer of ['yes', 'five hundred kilos', 'eight rupees per kg', 'zero', 'six hundred', 'two hundred']) {
     await dictate(answer, 'insertReplacementText');
   }
   assert.match(panel.innerHTML, /₹5,200/u);
   assert.match(panel.innerHTML, /₹4,000/u);
   assert.match(panel.innerHTML, /₹1,200 more at the mandi/u);
+  assert.match(prompts.at(-1).text, /you could take home 5,200 rupees after costs\./u);
   assert.match(panel.innerHTML, /id="guide-answer"/u);
 });
