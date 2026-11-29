@@ -27,7 +27,7 @@ const townOrigins = new Map([
 const districtAliases = new Map([['chittor', 'chittoor'], ['ananthapur', 'anantapur']]);
 const directoryStateNames = new Map([['Keralam', 'Kerala'], ['Pondicherry', 'Puducherry'], ['Uttarakhand', 'Uttrakhand']]);
 const localNames = new Map([
-  ['nandyal', 'నంద్యాల'],
+  ['nandyal', 'నంద్యాల'], ['guntur', 'గుంటూరు'],
   ['madanapalli', 'మదనపల్లె'], ['hyderabadfv', 'హైదరాబాద్'], ['warangal', 'వరంగల్'],
   ['punganur', 'పుంగనూరు'], ['kalikiri', 'కలికిరి'], ['vayalapadu', 'వాయల్పాడు'],
   ['palamaner', 'పలమనేరు'], ['chevella', 'చేవెళ్ల'], ['jangaon', 'జనగామ'],
@@ -39,6 +39,11 @@ const localNames = new Map([
 const key = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 const marketKey = row => key(row.state) + '/' + key(String(row.market).trim().replace(/\s+apmc$/iu, ''));
 const radians = degrees => degrees * Math.PI / 180;
+
+export function teluguPlaceLabel(label) {
+  const name = key(label?.normalize('NFD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1'));
+  return localNames.get(placeAliases.get(name) || name);
+}
 
 export function placeQuery(value) {
   return cleanTranscript(value).replace(/[.!?,]+$/u, '')

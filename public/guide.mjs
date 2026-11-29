@@ -1,7 +1,7 @@
 import { createConversation, marketReadBatchSize } from './conversation.mjs';
 import { comparisonNarration, createNarration, joinNarration } from './speech.mjs';
 import { crops, estimateMarket, lotGrams, regions } from './domain.mjs';
-import { fetchLocationIndex, fetchNearbyPrices, requestDeviceLocation, searchIndiaPlaces } from './nearby.mjs';
+import { fetchLocationIndex, fetchNearbyPrices, requestDeviceLocation, searchIndiaPlaces, teluguPlaceLabel } from './nearby.mjs';
 import { guidedStrings, strings } from './strings.mjs';
 
 const number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 4 });
@@ -32,7 +32,8 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
   });
 
   function placeName(origin) {
-    return (lang() === 'te' && origin?.labelTe) || origin?.label || wording().deviceLocation;
+    return (lang() === 'te' && (origin?.labelTe || teluguPlaceLabel(origin?.label))) ||
+      origin?.label || wording().deviceLocation;
   }
 
   function marketName(row) { return (lang() === 'te' && row.marketTe) || row.market; }

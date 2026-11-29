@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createConversation } from '../public/conversation.mjs';
-import { distanceKm, fetchNearbyPrices, makeLocationIndex, requestDeviceLocation } from '../public/nearby.mjs';
+import { distanceKm, fetchNearbyPrices, makeLocationIndex, requestDeviceLocation, teluguPlaceLabel } from '../public/nearby.mjs';
+import { guidedStrings } from '../public/strings.mjs';
 
 const index = makeLocationIndex([
   ['Telangana', 'Warangal', 'Near', 17.9, 79.6],
@@ -73,6 +74,20 @@ test('empty searches distinguish missing market locations, distance and feed cov
   assert.equal((await get([row('Far', 50000)])).reason, 'outside-radius');
   assert.equal((await get([])).reason, 'no-records');
   assert.equal((await get([], 'partial-feed')).reason, 'partial-feed');
+});
+
+test('Telugu search results name Guntur and explain why a potato report could not be shown', () => {
+  const te = guidedStrings.te;
+  assert.equal(teluguPlaceLabel('Guntur'), 'గుంటూరు');
+  assert.equal(teluguPlaceLabel('Nandyāl'), 'నంద్యాల');
+  assert.equal(te.radiusLabel(50), '50 కి.మీ. పరిధి');
+  assert.match(te.searchSummary(100, teluguPlaceLabel('Guntur'), true, false), /^గుంటూరు నుంచి 100 కి\.మీ\. లోపు/u);
+  const unmapped = te.nearbyUnavailable('unmapped-reports', 100, 'బంగాళాదుంప', false);
+  assert.equal(unmapped.title, 'కొన్ని మండీల దూరం తెలియదు');
+  assert.match(unmapped.detail, /ధరలు నమోదయ్యాయి.+పరిధిలో ఉన్నాయో తెలియదు/u);
+  const notReported = te.nearbyUnavailable('no-nearby-reports', 50, 'బంగాళాదుంప', false);
+  assert.match(notReported.title, /ఈ పరిధిలో బంగాళాదుంప ధరలు దొరకలేదు/u);
+  assert.match(notReported.detail, /వంద కిలోమీటర్లు/u);
 });
 
 test('Nandyal is found before the crop and remains known when nearby markets have no carrot report', async () => {
