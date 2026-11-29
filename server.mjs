@@ -52,7 +52,8 @@ export function createServer({ key = process.env.DATA_GOV_IN_API_KEY, provider =
       if (url.pathname === '/api/places') {
         const query = url.searchParams.get('q')?.trim();
         if (!query || query.length > 120) return json(400, { error: 'Enter a place name' });
-        return json(200, await findIndiaPlaces(query));
+        // Only the updated guide knows that a suggested place requires confirmation.
+        return json(200, await findIndiaPlaces(query, { suggestions: url.searchParams.get('suggestions') === '1' }));
       }
       if (url.pathname === '/api/prices') {
         const region = url.searchParams.get('region');

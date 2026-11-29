@@ -63,8 +63,8 @@ export function officialRows(records, region, crop, provenance = {}) {
   return [...unique.values()].filter(row => !conflicts.has(row.id));
 }
 
-export function createPriceProvider({ key, request = fetch, ttl = 5 * 60 * 1000, maxCacheAge = 86400000, clock = Date.now } = {}) {
-  const cache = new Map();
+export function createPriceProvider({ key, request = fetch, maxCacheAge = 86400000, clock = Date.now } = {}) {
+  const inFlight = new Map();
   const saved = new Map();
   const apiKey = key?.trim();
   async function read(area, crop) {
@@ -77,7 +77,7 @@ export function createPriceProvider({ key, request = fetch, ttl = 5 * 60 * 1000,
         'api-key': apiKey, format: 'json', offset, limit,
         'filters[state]': area.state, 'filters[commodity]': crops[crop].api,
       });
-      const response = await request(url, { signal, redirect: 'error', headers: { Accept: 'application/json' } });
+      const response = await request(url, { signal, cache: 'no-store', redirect: 'error', headers: { Accept: 'application/json' } });
       if (!response.ok) throw new Error('Price request failed');
       const data = await response.json();
       const total = Number(data.total);
@@ -94,8 +94,9 @@ export function createPriceProvider({ key, request = fetch, ttl = 5 * 60 * 1000,
   return async (region, crop, source = 'government') => {
     if (source === 'demo') return demoData(region, crop);
     const archiveRows = officialRows(snapshot.records, region, crop, { source: snapshot.source, snapshotDate: snapshot.report_date });
-    const unavailable = reason => ({
+    const unavailable = (reason, checkedAt) => ({
       kind: 'unavailable', reason, rows: [],
+      ...(checkedAt ? { checkedAt } : {}),
       archiveAvailable: source === 'government' && archiveRows.length > 0,
     });
     if (source === 'archive') {
@@ -106,28 +107,29 @@ export function createPriceProvider({ key, request = fetch, ttl = 5 * 60 * 1000,
     if (!apiKey) return unavailable('not-configured');
     const area = typeof region === 'string' ? regions[region] : region;
     const cacheKey = area.state + '/' + crop;
-    let entry = cache.get(cacheKey);
-    if (!entry || entry.expires <= clock()) {
-      const pending = read(area, crop).then(records => {
+    let pending = inFlight.get(cacheKey);
+    if (!pending) {
+      pending = read(area, crop).then(records => {
         const report = { records, time: clock() };
         saved.set(cacheKey, report);
         return report;
-      });
-      entry = { pending, expires: clock() + ttl };
-      cache.set(cacheKey, entry);
-      pending.catch(() => { if (cache.get(cacheKey) === entry) cache.delete(cacheKey); });
+      }).finally(() => inFlight.delete(cacheKey));
+      inFlight.set(cacheKey, pending);
     }
     try {
-      const report = await entry.pending;
-      const rows = officialRows(report.records, region, crop, { now: new Date(clock()), fetchedAt: new Date(report.time).toISOString() });
-      return rows.length ? { kind: 'official', rows } : unavailable('no-records');
+      const report = await pending;
+      const checkedAt = new Date(report.time).toISOString();
+      const rows = officialRows(report.records, region, crop, { now: new Date(report.time), fetchedAt: checkedAt });
+      return rows.length ? { kind: 'official', checkedAt, rows } : unavailable('no-records', checkedAt);
     } catch {
+      const time = clock();
+      const checkedAt = new Date(time).toISOString();
       const report = saved.get(cacheKey);
-      if (report && clock() - report.time <= maxCacheAge) {
-        const rows = officialRows(report.records, region, crop, { now: new Date(clock()), fetchedAt: new Date(report.time).toISOString() });
-        if (rows.length) return { kind: 'cached', rows };
+      if (report && time - report.time <= maxCacheAge) {
+        const rows = officialRows(report.records, region, crop, { now: new Date(time), fetchedAt: new Date(report.time).toISOString() });
+        if (rows.length) return { kind: 'cached', checkedAt, rows };
       }
-      return unavailable('feed-unavailable');
+      return unavailable('feed-unavailable', checkedAt);
     }
   };
 }

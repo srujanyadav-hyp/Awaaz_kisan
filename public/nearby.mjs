@@ -45,9 +45,30 @@ export function teluguPlaceLabel(label) {
   return localNames.get(placeAliases.get(name) || name);
 }
 
+export function normalizePlaceName(value) {
+  return String(value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+}
+
+export function foldLatinPlaceName(value) {
+  return normalizePlaceName(String(value ?? '').normalize('NFD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1'));
+}
+
+const areaAliases = new Map([
+  ['nasik', 'nashik'], ['orissa', 'odisha'], ['pondicherry', 'puducherry'],
+  ['uttrakhand', 'uttarakhand'], ['uttaranchal', 'uttarakhand'], ['chattisgarh', 'chhattisgarh'],
+  ['nct of delhi', 'delhi'],
+]);
+
+export function administrativePlaceName(value) {
+  const area = foldLatinPlaceName(value)
+    .replace(/^(?:district|state|division)(?: of)? /u, '')
+    .replace(/\s+(?:district|state|division|జిల్లా|రాష్ట్రం|जिला|ज़िला|जिल्हा|राज्य)$/u, '');
+  return areaAliases.get(area) || area;
+}
+
 export function placeQuery(value) {
   return cleanTranscript(value).replace(/[.!?,]+$/u, '')
-    .replace(/^(?:(?:my (?:town|village) is|i (?:live|am|stay) (?:near|in|at|from)|i['’]m (?:near|in|at|from)|near|in|at|from)\s+)/iu, '')
+    .replace(/^(?:(?:my (?:town|village) is|i (?:live|am|stay|come) (?:near|in|at|from)|i['’]m (?:near|in|at|from)|near|in|at|from)\s+)/iu, '')
     .replace(/^(?:నేను|మాది|మా ఊరు|నా ఊరు|మా గ్రామం|మా ప్రాంతం)\s+/u, '')
     .replace(/\s+(?:దగ్గర|సమీపంలో)(?:\s+(?:ఉన్నాను|ఉంటాను|ఉంది))?$/u, '')
     .replace(/(?:లో|నుంచి|నుండి)\s+(?:ఉన్నాను|ఉంటాను|ఉంది)$/u, '').trim();
@@ -130,7 +151,7 @@ export function makeLocationIndex(records, directory = null) {
 }
 
 export async function searchIndiaPlaces(text, request = fetch) {
-  const response = await request('/api/places?' + new URLSearchParams({ q: text }));
+  const response = await request('/api/places?' + new URLSearchParams({ q: text, suggestions: '1' }));
   if (!response.ok) throw Error('India place search unavailable');
   return response.json();
 }
@@ -170,7 +191,7 @@ export async function fetchNearbyPrices(crop, origin, index, signal, request = f
   const responses = await Promise.all([...states].map(async state => {
     try {
       const query = new URLSearchParams({ crop, state, source: 'government' });
-      const response = await request('/api/prices?' + query, { signal });
+      const response = await request('/api/prices?' + query, { signal, cache: 'no-store' });
       if (!response.ok) return { kind: 'unavailable', reason: 'feed-unavailable', rows: [] };
       const data = await response.json();
       if (['official', 'cached', 'unavailable'].includes(data.kind) && Array.isArray(data.rows)) return data;
@@ -179,6 +200,8 @@ export async function fetchNearbyPrices(crop, origin, index, signal, request = f
   }));
   const available = responses.filter(response => ['official', 'cached'].includes(response.kind));
   const failed = responses.filter(response => ['feed-unavailable', 'not-configured'].includes(response.reason));
+  const checkedAt = responses.map(response => response.checkedAt).filter(Boolean).sort().at(-1);
+  const timing = checkedAt ? { checkedAt } : {};
   const reports = available.flatMap(response =>
     response.rows.map(row => ({ ...row, cached: response.kind === 'cached' })));
   const allowed = markets && new Set(markets.map(marketKey));
@@ -188,11 +211,12 @@ export async function fetchNearbyPrices(crop, origin, index, signal, request = f
     let reason = 'no-records';
     if (responses.every(response => response.reason === 'unverified-price-unit')) reason = 'unverified-price-unit';
     else if (failed.length === states.size) reason = failed[0].reason;
+    else if (available.some(response => response.kind === 'cached')) reason = 'partial-feed';
     else if (markets) reason = failed.length ? 'partial-feed' : 'no-nearby-reports';
     else if (reports.length > mapped.length) reason = 'unmapped-reports';
     else if (mapped.length) reason = 'outside-radius';
     else if (failed.length) reason = 'partial-feed';
-    return { kind: 'unavailable', reason, rows: [], partial: failed.length > 0 };
+    return { kind: 'unavailable', reason, rows: [], partial: failed.length > 0, ...timing };
   }
-  return { kind: available.every(response => response.kind === 'cached') ? 'cached' : 'official', rows, partial: failed.length > 0 };
+  return { kind: rows.every(row => row.cached) ? 'cached' : 'official', rows, partial: failed.length > 0, ...timing };
 }

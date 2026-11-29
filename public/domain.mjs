@@ -53,6 +53,13 @@ export const sample = {
 export const snapshotURL = 'https://www.data.gov.in/files/ogd20/ogdpv2dms/s3fs-public/Date-Wise-Prices-all-Commodity.xml';
 export const officialSource = 'https://data.gov.in/catalog/current-daily-price-various-commodities-various-markets-mandi';
 export const indiaDate = (date = new Date()) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(date);
+export function priceCheckTime(timestamp, language) {
+  const date = new Date(timestamp ?? NaN);
+  if (!Number.isFinite(date.getTime())) return '';
+  return new Intl.DateTimeFormat(language === 'te' ? 'te-IN' : 'en-IN', {
+    dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Kolkata',
+  }).format(date) + ' IST';
+}
 export const demoDate = '2026-11-15';
 
 const demoMarkets = {

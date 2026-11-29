@@ -46,9 +46,10 @@ test('drops bad or conflicting prices, ambiguous grades and districts outside th
 
 test('queries the official endpoint with the expected filter, deduplicates concurrent requests and never leaks the key', async () => {
   let calls = 0;
-  const provider = createPriceProvider({ key: 'test-key', request: async (url, { signal, redirect }) => {
+  const provider = createPriceProvider({ key: 'test-key', request: async (url, { signal, redirect, cache }) => {
     assert.ok(signal);
     assert.equal(redirect, 'error');
+    assert.equal(cache, 'no-store');
     assert.equal(url.hostname, 'api.data.gov.in');
     assert.equal(url.searchParams.get('filters[state]'), 'Telangana');
     assert.equal(url.searchParams.get('filters[commodity]'), 'Tomato');
@@ -59,9 +60,28 @@ test('queries the official endpoint with the expected filter, deduplicates concu
   const [a, b] = await Promise.all([provider('warangal', 'tomato'), provider('hyderabad', 'tomato')]);
   assert.equal(a.kind, 'official');
   assert.equal(a.rows.length, 1);
-  assert.deepEqual(b, { kind: 'unavailable', reason: 'no-records', rows: [], archiveAvailable: true });
+  assert.deepEqual(b, { kind: 'unavailable', reason: 'no-records', rows: [], archiveAvailable: true, checkedAt: a.checkedAt });
   assert.equal(calls, 1);
   assert.equal(JSON.stringify([a, b]).includes('test-key'), false);
+});
+
+test('consecutive searches fetch the upstream again and preserve the original price report date', async () => {
+  let time = Date.parse('2025-01-15T10:00:00Z');
+  let calls = 0;
+  const provider = createPriceProvider({ key: 'test-key', clock: () => time,
+    request: async () => Response.json({
+      total: 1, records: [{ ...row, modal_price: ++calls === 1 ? '2100' : '2200' }],
+    }),
+  });
+  const first = await provider('warangal', 'tomato');
+  time += 1000;
+  const second = await provider('warangal', 'tomato');
+  assert.equal(calls, 2);
+  assert.equal(first.checkedAt, '2025-01-15T10:00:00.000Z');
+  assert.equal(second.checkedAt, '2025-01-15T10:00:01.000Z');
+  assert.equal(second.rows[0].fetchedAt, second.checkedAt);
+  assert.equal(second.rows[0].date, first.rows[0].date);
+  assert.equal(second.rows[0].paisePerQuintal, 220000);
 });
 
 test('pagination requests the next page, and rate-limit fallback can retry', async () => {
@@ -73,7 +93,9 @@ test('pagination requests the next page, and rate-limit fallback can retry', asy
     offsets.push(offset);
     return Response.json({ total: 1001, records: offset === 0 ? Array.from({ length: 1000 }, () => ({ ...row, district: 'Other' })) : [row] });
   } });
-  assert.deepEqual(await provider('warangal', 'tomato'), { kind: 'unavailable', reason: 'feed-unavailable', rows: [], archiveAvailable: false });
+  const unavailable = await provider('warangal', 'tomato');
+  assert.match(unavailable.checkedAt, /Z$/u);
+  assert.deepEqual(unavailable, { kind: 'unavailable', reason: 'feed-unavailable', rows: [], archiveAvailable: false, checkedAt: unavailable.checkedAt });
   failing = false;
   assert.equal((await provider('warangal', 'tomato')).rows.length, 1);
   assert.deepEqual(offsets, [0, 1000]);
@@ -92,16 +114,18 @@ test('missing keys and malformed feeds return no prices until an example is expl
   assert.equal((await keyless('warangal', 'tomato', 'demo')).kind, 'demo');
   assert.equal(calls, 0);
   const broken = createPriceProvider({ key: 'test-key', request: async () => Response.json({ records: [row] }) });
-  assert.deepEqual(await broken('warangal', 'tomato'), {
-    kind: 'unavailable', reason: 'feed-unavailable', rows: [], archiveAvailable: false,
+  const unavailable = await broken('warangal', 'tomato');
+  assert.deepEqual(unavailable, {
+    kind: 'unavailable', reason: 'feed-unavailable', rows: [], archiveAvailable: false, checkedAt: unavailable.checkedAt,
   });
 });
 
 test('a failed government feed offers access to a separately requested dated archive', async () => {
   const request = async () => { throw new Error('Offline'); };
   const configured = createPriceProvider({ key: 'test-key', request });
-  assert.deepEqual(await configured('hyderabad', 'tomato'), {
-    kind: 'unavailable', reason: 'feed-unavailable', rows: [], archiveAvailable: true,
+  const unavailable = await configured('hyderabad', 'tomato');
+  assert.deepEqual(unavailable, {
+    kind: 'unavailable', reason: 'feed-unavailable', rows: [], archiveAvailable: true, checkedAt: unavailable.checkedAt,
   });
   const archive = await configured('hyderabad', 'tomato', 'archive');
   assert.equal(archive.kind, 'snapshot');
@@ -148,6 +172,10 @@ test('HTTP entry points serve the no-secret app, status, validation and labeled 
   assert.equal(unit.reason, 'unverified-price-unit');
   const place = await (await fetch(base + '/api/places?q=Amritsar')).json();
   assert.equal(place[0].state, 'Punjab');
+  const misspelling = '/api/places?' + new URLSearchParams({ q: 'Laslgaon, Nashik, Maharashtra' });
+  assert.deepEqual(await (await fetch(base + misspelling)).json(), []);
+  const suggested = await (await fetch(base + misspelling + '&suggestions=1')).json();
+  assert.ok(suggested.some(candidate => candidate.label === 'Lāsalgaon' && candidate.suggested));
   assert.equal((await fetch(base + '/api/places')).status, 400);
   const query = base + '/api/prices?region=hyderabad&crop=onion';
   const initial = await (await fetch(query)).json();
@@ -174,7 +202,7 @@ test('normalization retains provenance and keeps unknown grades for price refere
 test('timeout uses only explicitly identified saved government records within the limit', async () => {
   let time = Date.parse('2025-01-15T10:00:00Z');
   let offline = false;
-  const provider = createPriceProvider({ key: 'fixture', ttl: 50, maxCacheAge: 1000, clock: () => time,
+  const provider = createPriceProvider({ key: 'fixture', maxCacheAge: 1000, clock: () => time,
     request: async (_url, { signal }) => {
       assert.ok(signal);
       if (offline) throw new DOMException('Request timed out', 'TimeoutError');
@@ -188,6 +216,8 @@ test('timeout uses only explicitly identified saved government records within th
   const saved = await provider('warangal', 'tomato');
   assert.equal(saved.kind, 'cached');
   assert.equal(saved.rows[0].fetchedAt, official.rows[0].fetchedAt);
+  assert.equal(saved.checkedAt, new Date(time).toISOString());
+  assert.notEqual(saved.checkedAt, saved.rows[0].fetchedAt);
   time += 1000;
   assert.equal((await provider('warangal', 'tomato')).kind, 'unavailable');
 });

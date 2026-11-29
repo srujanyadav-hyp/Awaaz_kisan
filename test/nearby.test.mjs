@@ -29,19 +29,23 @@ test('distance is in kilometres and an ambiguous town requires the district', ()
 
 test('ranking excludes out-of-range and unmapped mandis and keeps coordinates off the wire', async () => {
   const states = [];
-  const data = await fetchNearbyPrices('tomato', origin, index, undefined, async path => {
+  const data = await fetchNearbyPrices('tomato', origin, index, undefined, async (path, options) => {
     const query = new URL(path, 'https://example.com').searchParams;
     assert.deepEqual([...query.keys()], ['crop', 'state', 'source']);
     assert.equal(query.get('source'), 'government');
+    assert.equal(options.cache, 'no-store');
     const state = query.get('state');
     states.push(state);
     const rows = state === 'Telangana' ? [row('Near', 20000), row('Outer', 50000), row('Far', 70000), row('Unknown', 90000)] :
       [row('Border', 30000, 'Andhra Pradesh')];
-    return Response.json({ rows, kind: 'official' });
+    return Response.json({ rows, kind: 'official',
+      checkedAt: state === 'Telangana' ? '2026-11-29T10:00:01.000Z' : '2026-11-29T10:00:00.000Z',
+    });
   });
   assert.deepEqual(states.sort(), ['Andhra Pradesh', 'Telangana']);
   assert.deepEqual(data.rows.map(item => item.market), ['Outer', 'Border', 'Near']);
   assert.ok(data.rows.every(item => item.distanceKm <= 100));
+  assert.equal(data.checkedAt, '2026-11-29T10:00:01.000Z');
   const guide = createConversation(async () => data, { live: true, resolvePlace: index.resolvePlace });
   await guide.answer('Near');
   await guide.answer('tomato');
@@ -74,6 +78,9 @@ test('empty searches distinguish missing market locations, distance and feed cov
   assert.equal((await get([row('Far', 50000)])).reason, 'outside-radius');
   assert.equal((await get([])).reason, 'no-records');
   assert.equal((await get([], 'partial-feed')).reason, 'partial-feed');
+  const lostCoverage = await fetchNearbyPrices('tomato', origin, index, undefined, async path => Response.json(path.includes('Telangana')
+    ? { kind: 'cached', rows: [row('Far', 50000)] } : { kind: 'unavailable', reason: 'no-records', rows: [] }));
+  assert.equal(lostCoverage.reason, 'partial-feed');
 });
 
 test('Telugu search results name Guntur and explain why a potato report could not be shown', () => {
@@ -246,6 +253,92 @@ test('ambiguous towns stay unconfirmed until a district or state identifies one'
   await flow.answer('Rampur district');
   assert.equal(flow.state.stage, 'crop');
   assert.equal(flow.state.origin.district, 'Rampur');
+});
+
+test('the guide resolves a split place name with a spoken district spelling', async () => {
+  const { findIndiaPlaces } = await import('../india-places.mjs');
+  const expected = await findIndiaPlaces('Lasalgaon, Nashik, Maharashtra');
+  assert.equal(expected.length, 1);
+  assert.equal(expected[0].state, 'Maharashtra');
+  for (const answer of [
+    'Nasik district, Maharashtra, Lasal gaon', 'Lasal gaon', 'Lasalgaon, Nasik district',
+    'I live in Maharashtra Nashik district Lasal gaon.',
+    'Lasalgaon Nashik Maharashtra', 'district Nashik Lasalgaon Maharashtra',
+    'Nashik district Maharashtra La sal gaon, India',
+  ]) {
+    assert.deepEqual(await findIndiaPlaces(answer), expected, answer);
+  }
+  assert.deepEqual(await findIndiaPlaces('Pune district, Maharashtra, Lasal gaon'), []);
+  assert.deepEqual(await findIndiaPlaces('Nasik district, Gujarat, Lasal gaon'), []);
+
+  const flow = createConversation(undefined, { live: true, resolvePlace: findIndiaPlaces });
+  await flow.answer('Nasik district, Maharashtra, Lasal gaon');
+  assert.equal(flow.state.stage, 'crop');
+  assert.equal(flow.state.issue, '');
+  assert.deepEqual(flow.state.origin, expected[0]);
+});
+
+test('the gazetteer handles national aliases, scripts, and one-edit spelling suggestions', async () => {
+  const { findIndiaPlaces } = await import('../india-places.mjs');
+  const exactCases = [
+    ['Bengaluru Karnataka', 'Bengaluru', 'Karnataka'],
+    ['Bhubaneswar Orissa', 'Bhubaneswar', 'Odisha'],
+    ['విశాఖపట్నం; ఆంధ్ర ప్రదేశ్', 'Visakhapatnam', 'Andhra Pradesh'],
+    ['தமிழ் நாடு, கோயம்புத்தூர்', 'Coimbatore', 'Tamil Nadu'],
+    ['Pune, Maharastra', 'Pune', 'Maharashtra'],
+  ];
+  for (const [answer, label, state] of exactCases) {
+    const matches = await findIndiaPlaces(answer);
+    assert.ok(matches.some(place => place.label === label && place.state === state && !place.suggested), answer);
+  }
+  const spellingCases = [
+    ['Laslgaon, Nashik, Maharashtra', 'Lasalgaon', 'Maharashtra'],
+    ['Lasaglaon, Nashik, Maharashtra', 'Lasalgaon', 'Maharashtra'],
+    ['Punganru, Andhra Pradesh', 'Punganuru', 'Andhra Pradesh'],
+    ['Viajayawada, Andhra Pradesh', 'Vijayawada', 'Andhra Pradesh'],
+    ['Amrtisar Punjab', 'Amritsar', 'Punjab'],
+    ['Kolkta West Bengal', 'Kolkata', 'West Bengal'],
+    ['Lukcnow Uttar Pradesh', 'Lucknow', 'Uttar Pradesh'],
+    ['Lasalgaon, Nshik district, Maharashtra', 'Lasalgaon', 'Maharashtra'],
+    ['Jodpur, Jodhpur district, Rajasthan', 'Jodhpur', 'Rajasthan'],
+  ];
+  for (const [answer, label, state] of spellingCases) {
+    const matches = await findIndiaPlaces(answer);
+    assert.ok(matches.length && matches.every(place => place.suggested), answer);
+    assert.ok(matches.some(place => place.label.normalize('NFD').replace(/\p{M}/gu, '') === label &&
+      place.state === state), answer);
+  }
+  for (const conflict of ['Hyderabad, Karnataka', 'Kolkata, Odisha',
+    'Lasalgaon, Pune district, Maharashtra', 'Lasalgaon, Maharashtra district', 'Nashik district']) {
+    assert.deepEqual(await findIndiaPlaces(conflict), [], conflict);
+  }
+  const jodpur = await findIndiaPlaces('Jodpur, Rajasthan');
+  assert.equal(jodpur.length, 1);
+  assert.equal(jodpur[0].label, 'Jodpur');
+  assert.equal(jodpur[0].suggested, undefined);
+});
+
+test('a suggested place cannot set the location until the farmer confirms it', async () => {
+  const { findIndiaPlaces } = await import('../india-places.mjs');
+  const flow = createConversation(undefined, { live: true, resolvePlace: findIndiaPlaces });
+  await flow.answer('Laslgaon, Nashik, Maharashtra');
+  assert.equal(flow.state.stage, 'region');
+  assert.equal(flow.state.issue, 'suggestedPlace');
+  assert.equal(flow.state.origin, null);
+  assert.equal(await flow.answer('repeat'), 'repeat');
+  assert.equal(flow.state.issue, 'suggestedPlace');
+  await flow.answer('Nashik district');
+  assert.equal(flow.state.stage, 'region');
+  await flow.answer('no');
+  assert.equal(flow.state.origin, null);
+  assert.deepEqual(flow.state.placeCandidates, []);
+  await flow.answer('Maharashtra Laslgaon');
+  assert.equal(flow.state.placeCandidates.length, 2);
+  await flow.answer('yes');
+  assert.equal(flow.state.stage, 'region');
+  await flow.answer('ఎంపిక ఒకటి');
+  assert.equal(flow.state.stage, 'crop');
+  assert.equal(flow.state.origin.label, 'Lāsalgaon');
 });
 
 test('Telugu sentences from dictation resolve the same town as a bare name', async () => {

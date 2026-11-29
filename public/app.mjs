@@ -1,4 +1,4 @@
-import { crops, regions, sample, officialSource, parseTranscript, interpretUpdate, validateLot, calculateLocal, estimateMarket, fixed, discoveryGroups, indiaDate, lotGrams, transcriptIssue, units } from './domain.mjs';
+import { crops, regions, sample, officialSource, parseTranscript, interpretUpdate, validateLot, calculateLocal, estimateMarket, fixed, discoveryGroups, indiaDate, lotGrams, priceCheckTime, transcriptIssue, units } from './domain.mjs';
 import { chooseNarrationVoice, comparisonNarration, joinNarration } from './speech.mjs';
 import { guidedStrings, strings } from './strings.mjs';
 import { createGuide } from './guide.mjs';
@@ -76,7 +76,8 @@ const kgRate = row => ratePerKg.format(row.paisePerQuintal / 10000);
 const daysOld = date => (Date.parse(indiaDate()) - Date.parse(date)) / 86400000;
 const cropImage = crop => ['tomato', 'onion', 'chilli'].includes(crop) ? `<img class="crop-picture" src="/assets/crop-${crop}.webp" width="52" height="52" alt="">` : icon('crop');
 const rupee = '<span class="rupee-symbol" aria-hidden="true">₹</span>';
-const guide = createGuide({ panel: by('primary'), getLang: () => lang, setLang, icon, action });
+const guide = createGuide({ panel: by('primary'), getLang: () => lang, setLang, icon, action,
+  onHistoryChange: () => drawStage(true) });
 
 function header() {
   by('header').innerHTML = `<div class="shell nav">
@@ -108,6 +109,7 @@ function dictation() {
     <div class="entry-actions">
       ${action(guidedStrings[lang].start, 'guide-start', 'mic', 'button solid speak')}
     </div>
+    <p class="field-hint entry-hint">${e(guidedStrings[lang].homeHint)}</p>
     <div class="example-actions">${action(L.how, 'flow', 'help', 'text-btn')}${action(guidedStrings[lang].tour, 'guide-tour', '', 'text-btn link-btn')}</div>`;
 }
 
@@ -314,7 +316,7 @@ function priceDetails(row, total, local) {
       ${total.travelCost == null ? '' : `<div><dt>${e(L.transport)}</dt><dd>${e(money(total.travelCost))}</dd></div>`}
       ${total.sellingCost == null ? '' : `<div><dt>${e(L.selling)}</dt><dd>${e(money(total.sellingCost))}</dd></div>`}
       ${local.cost == null ? '' : `<div><dt>${e(L.localCosts)}</dt><dd>${e(money(local.cost))}</dd></div>`}
-      ${row.fetchedAt ? `<div><dt>${e(L.savedDate)}</dt><dd>${e(dateLabel(indiaDate(new Date(row.fetchedAt))))}</dd></div>` : ''}
+      ${row.fetchedAt ? `<div><dt>${e(L.savedDate)}</dt><dd>${e(priceCheckTime(row.fetchedAt, lang))}</dd></div>` : ''}
     </dl>
   </details>
   ${dataset.kind === 'demo' ? '' : `<p class="field-hint">${e(L.resultCopy)}</p>`}`;
@@ -341,10 +343,12 @@ function results() {
   const local = localEstimate();
   const total = estimate(row, local);
   const source = sourceLabel();
+  const checkTime = priceCheckTime(dataset?.checkedAt, lang);
   return `${steps()}
     <div class="section-head results-head"><h1 id="stage-heading" tabindex="-1">${e(row ? L.compareTitle : L.discoveryTitle)}</h1>
       <p>${e([crops[lot.crop][lang], regions[lot.region][lang], local.grams === null ? '' : lot.quantity + ' ' + L.units[lot.quantityUnit], row ? availableClass(row.variety, L.noVariety) + ' / ' + availableClass(row.grade, L.noGrade) : ''].filter(Boolean).join(' · '))}</p></div>
     ${source ? `<p class="source-note ${dataset.kind === 'official' ? '' : 'demo-note'}">${e(source)}</p>` : ''}
+    ${checkTime ? `<p class="field-hint">${e(L.checkedAt)} · <time datetime="${e(dataset.checkedAt)}">${e(checkTime)}</time></p>` : ''}
     ${row ? comparison(local, row, total) : ''}
     ${!dataset ? `<p class="field-hint loading" role="status">${e(L.loading)}</p>` : ''}
     ${dataset?.kind === 'unavailable' ? `<div class="empty-state">${icon('sheet')}<div><h2>${e(L.noDataTitle)}</h2>
@@ -824,9 +828,7 @@ document.addEventListener('click', event => {
     case 'guide-location-skip': return guide.skipLocation();
     case 'guide-input-mode': return guide.toggleTyping();
     case 'guide-radius': return guide.changeRadius(Number(link.dataset.radius));
-    case 'guide-close':
-      guide.close();
-      return drawStage(true);
+    case 'guide-close': return guide.close();
     case 'example':
       guide.close();
       return startExample();
