@@ -1,4 +1,4 @@
-import { createConversation } from './conversation.mjs';
+import { createConversation, marketReadBatchSize } from './conversation.mjs';
 import { createNarration, joinNarration } from './speech.mjs';
 import { crops, estimateMarket, lotGrams, regions } from './domain.mjs';
 import { fetchLocationIndex, fetchNearbyPrices, requestDeviceLocation, searchIndiaPlaces } from './nearby.mjs';
@@ -65,9 +65,9 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
   function display() {
     const T = wording();
     const L = base();
-    const { stage, lot, row, data, options, candidates, proposal, issue, page, origin, radius, nearbyMarkets } = flow.state;
-    const list = stage === 'marketChoice' ? candidates : options;
-    const visible = ['markets', 'marketChoice'].includes(stage) ? list.slice(page * 3, page * 3 + 3) : [];
+    const { stage, lot, row, data, options, candidates, proposal, issue, readPage, origin, radius, nearbyMarkets } = flow.state;
+    const list = stage === 'marketChoice' ? candidates : stage === 'markets' ? options : [];
+    const moreToRead = list.length > marketReadBatchSize;
     const source = tour ? T.demo : !data || data.kind === 'unavailable' || !['markets', 'marketChoice', 'marketCheck', 'result'].includes(stage) ? '' :
       { demo: T.demo, official: L.officialTitle, cached: L.cachedTitle, snapshot: L.archiveTitle }[data.kind];
     const unavailableReason = data?.rows.length && data.partial ? 'partial-feed' :
@@ -79,8 +79,8 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
       scope: () => T.scope(crops[lot.crop][lang()], tour ? regions[lot.region][lang()] : placeName(origin)),
       region: () => T.askLocation,
       unavailable: () => tour ? T.tourUnavailable : emptyResult.detail,
-      markets: () => T.markets(list.length > 3) + (tour ? '' : ' ' + T.radiusVoice),
-      marketChoice: () => T.marketChoice(list.length > 3),
+      markets: () => T.markets(moreToRead) + (tour ? '' : ' ' + T.radiusVoice),
+      marketChoice: () => T.marketChoice(moreToRead),
       marketCheck: () => T.marketCheck(marketName(row), row.variety, row.grade),
       confirmChange: () => {
         const edits = proposal.changes;
@@ -105,8 +105,8 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
       offer: T.offerHelp, quantity: T.quantityHelp,
     })[issue] || T.amountHelp;
     const grams = lotGrams(lot);
-    const prices = visible.map((market, index) => ({
-      index: page * 3 + index + 1, name: marketName(market),
+    const prices = list.map((market, index) => ({
+      index: index + 1, name: marketName(market),
       detail: [market.variety, market.grade, data.kind !== 'demo' ? reportDate(market.date) : '',
         market.distanceKm == null ? '' : marketDistance(market), market.cached ? L.cachedTitle : ''].filter(Boolean).join(' · '),
       rate: number.format(market.paisePerQuintal / 10000),
@@ -120,7 +120,8 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
     const partial = data?.partial && stage === 'markets';
     const narration = [source, stage === 'markets' && filters ? T.spokenRange(radius) : '', partial ? T.partial : '',
       stage === 'crop' ? marketSummary : ''];
-    for (const price of prices) {
+    const readStart = readPage * marketReadBatchSize;
+    for (const price of prices.slice(readStart, readStart + marketReadBatchSize)) {
       narration.push(T.spokenPrice(price.index, spokenMarketName(price.name), price.rate));
     }
     if (stage === 'marketCheck' && data.kind !== 'demo') narration.push(T.spokenReportDate(reportDate(row.date)));
@@ -164,11 +165,12 @@ export function createGuide({ panel, getLang, setLang, icon, action }) {
       ${findingLocation ? action(T.sayLocation, 'guide-location-skip', 'pin', 'button outline') : ''}
       ${feedback ? `<p class="guide-message" role="status">${escape(feedback)}</p>` : ''}
       ${languageHelp ? `<a class="dialog-link" href="https://docs.wisprflow.ai/articles/5899191431-flow-is-transcribing-in-the-wrong-language" target="_blank" rel="noopener noreferrer">${escape(T.wisprLanguageHelp)}</a>` : ''}
-      ${prices.length ? `<ol class="guide-prices">${prices.map(item => `<li value="${item.index}"><span class="guide-number" aria-hidden="true">${item.index}</span>
+      ${prices.length ? `<p class="field-hint">${escape(T.priceCount(prices.length))}</p>
+        <ol class="guide-prices">${prices.map(item => `<li value="${item.index}"><span class="guide-number" aria-hidden="true">${item.index}</span>
         <span><strong>${escape(item.name)}</strong>${item.detail ? `<small>${escape(item.detail)}</small>` : ''}</span>
         <span class="guide-price"><strong>₹${escape(item.rate)}</strong> <small>${escape(L.perKg)}</small>
         ${item.gross === null ? '' : `<small>${escape(L.gross)} ${escape(money(item.gross))}</small>`}</span></li>`).join('')}</ol>
-        <p class="field-hint">${escape(T.marketHint + ((stage === 'marketChoice' ? flow.state.candidates : flow.state.options).length > 3 ? ' ' + T.moreHint : ''))}</p>` : ''}
+        <p class="field-hint">${escape(stage === 'marketChoice' ? T.chooseReportHint : T.marketHint)}</p>` : ''}
       ${stage === 'result' && total?.net != null ? `<div class="guide-totals ${[local.net, total.net].some(amount => amount != null && money(amount).length > 11) ? 'guide-wide-totals' : ''}">
         <div><small>${escape(L.trader)}</small><strong>${escape(local.net === null ? '—' : money(local.net))}</strong><small>${escape(local.net === null ? L.noOffer : T.net)}</small></div>
         <div><small>${escape(marketName(row))}</small><strong>${escape(money(total.net))}</strong><small>${escape(T.net)}</small></div></div>

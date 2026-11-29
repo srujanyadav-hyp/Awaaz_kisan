@@ -269,11 +269,23 @@ test('Wispr Flow text insertion drives the live guide from place to take-home co
   };
   const market = { id: 'known', market: 'Nearby', district: 'Hyderabad', state: 'Telangana', date: '2026-11-28',
     grade: 'FAQ', variety: 'Local', paisePerQuintal: 120000 };
+  const addedMarkets = [
+    ['Second Yard', 78.81, 110000], ['Outer Yard', 79.1, 140000],
+    ['Valley Yard', 79.15, 150000], ['Hill Yard', 79.2, 160000],
+  ];
+  const records = [market, ...addedMarkets.map(([name, , price]) =>
+    ({ ...market, id: name, market: name, paisePerQuintal: price }))];
   t.mock.method(globalThis, 'fetch', async path => {
-    if (path === '/market-locations.json') return Response.json([['Telangana', 'Hyderabad', 'Nearby', 17.4, 78.5]]);
+    if (path === '/market-locations.json') return Response.json([
+      ['Telangana', 'Hyderabad', 'Nearby', 17.4, 78.5],
+      ...addedMarkets.map(([name, longitude]) => ['Telangana', 'Hyderabad', name, 17.4, longitude]),
+    ]);
+    if (path === '/market-directory.json') return Response.json({
+      markets: records.map((record, index) => [index + 1, record.state, record.district, record.market]),
+    });
     if (path.includes('/api/places')) return Response.json([{ label: 'Hyderabad', latitude: 17.4, longitude: 78.5, approximate: true }]);
     assert.match(path, /crop=carrot&state=Telangana&source=government/u);
-    return Response.json({ kind: 'official', rows: [market] });
+    return Response.json({ kind: 'official', rows: records });
   });
   let language = 'en';
   const handlers = new Map();
@@ -308,10 +320,25 @@ test('Wispr Flow text insertion drives the live guide from place to take-home co
   assert.equal(prompts.at(-1).lang, 'en-IN');
   assert.match(panel.innerHTML, /Check prices for Carrot near Hyderabad/u);
   await dictate('yes', 'insertReplacementText');
+  assert.match(panel.innerHTML, /5 price reports/u);
+  assert.match(panel.innerHTML, /Second Yard[\s\S]*about 33 km away/u);
+  assert.match(prompts.at(-1).text, /Option 1\. At Hill Yard/u);
+  assert.doesNotMatch(prompts.at(-1).text, /Second Yard/u);
+  await dictate('more prices');
+  assert.match(panel.innerHTML, /5 price reports/u);
+  assert.match(prompts.at(-1).text, /Option 5\. At Second Yard/u);
+
+  guide.changeRadius(50);
+  assert.match(panel.innerHTML, /2 price reports/u);
+  assert.match(panel.innerHTML, /Second Yard/u);
+  assert.doesNotMatch(panel.innerHTML, /Hill Yard/u);
   assert.match(prompts.at(-1).text, /At Nearby, the reported price was 12 rupees per kilo\./u);
   assert.doesNotMatch(prompts.at(-1).text, /FAQ|\?\./u);
   assert.match(panel.innerHTML, /FAQ/u);
-  await dictate('Nearby', 'insertReplacementText');
+  guide.changeRadius(100);
+  assert.match(panel.innerHTML, /5 price reports/u);
+  assert.match(panel.innerHTML, /Second Yard/u);
+  await dictate('option four', 'insertReplacementText');
   assert.match(prompts.at(-1).text, /The report is from .+2026\..+grade FAQ/u);
   for (const answer of ['yes', 'five hundred kilos', 'eight rupees per kg', 'zero', 'six hundred', 'two hundred']) {
     await dictate(answer, 'insertReplacementText');

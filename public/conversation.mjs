@@ -1,6 +1,8 @@
 import { calculateLocal, discoveryGroups, estimateMarket, fixed, interpretTranscript, interpretUpdate,
   cleanTranscript, lotGrams, normalizeSpeech, parseTranscript, sample, transcriptIssue, validateLot } from './domain.mjs';
 
+export const marketReadBatchSize = 3;
+
 const expenseKeys = ['localCosts', 'transport', 'selling'];
 const yes = /^(?:(?:yes|yeah|yep|correct|confirm|okay|ok)(?:[,\s]+(?:please|correct|go ahead|it does|that(?:['’]s| is) (?:right|correct)))?|that(?:['’]s| is) (?:right|correct)|it does|అవును(?:[,\s]+(?:సరే|నిజమే|సరిపోతుంది))?|అవునండి|సరే|సరేనండి|నిజమే|సరిపోతుంది|అవును,? ఇది సరిపోతుంది|avunu|sare)$/u;
 const no = /^(?:no(?:[,\s]+(?:thanks|it doesn['’]t|that(?:['’]s| is) wrong))?|incorrect|కాదు|కాదండి|లేదు|లేదండి|సరిపోదు|kaadu)$/u;
@@ -67,7 +69,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     state = { stage: live ? 'region' : 'crop', lot: empty(), source: live ? 'government' : 'demo',
       origin: null, nearbyMarkets: null, radius: 100, data: null, options: [], candidates: [], placeCandidates: [],
       row: null, proposal: null, editing: '', offerSkipped: false, costMemory: new Map(), localCost: null,
-      riceQuestion: null, page: 0, issue: '', lastAnswer: '' };
+      riceQuestion: null, readPage: 0, issue: '', lastAnswer: '' };
   }
   reset();
 
@@ -82,7 +84,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
   function setRadius(radius) {
     if (!live || ![50, 100].includes(radius)) return;
     state.radius = radius;
-    state.page = 0;
+    state.readPage = 0;
     state.row = null;
     state.candidates = [];
     const ranked = discoveryGroups(state.data?.rows || []).flatMap(group => group.rows);
@@ -112,7 +114,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     state.row = null;
     state.options = [];
     state.candidates = [];
-    state.page = 0;
+    state.readPage = 0;
     let data;
     try { data = await load(crop, live ? state.origin : region, source, request.signal, state.nearbyMarkets); }
     catch { data = { kind: 'unavailable', reason: 'feed-unavailable', rows: [] }; }
@@ -324,11 +326,12 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
     if (/^(?:all (?:mandi )?prices|other mandis|prices only|అన్ని మండీ ధరలు|ధరలు మాత్రమే)$/u.test(text) && options.length) {
       state.row = null;
       state.stage = 'markets';
-      state.page = 0;
+      state.readPage = 0;
       return '';
     }
     if ((stage === 'markets' || stage === 'marketChoice') && /^(?:more(?: prices)?|next(?: prices)?|మరిన్ని(?: ధరలు)?|తర్వాతి ధరలు)$/u.test(text)) {
-      state.page = (state.page + 1) % Math.ceil((stage === 'marketChoice' ? state.candidates : options).length / 3);
+      const count = stage === 'marketChoice' ? state.candidates.length : options.length;
+      state.readPage = (state.readPage + 1) % Math.ceil(count / marketReadBatchSize);
       return '';
     }
     if (stage === 'marketCheck') {
@@ -384,7 +387,7 @@ export function createConversation(load = fetchPriceData, { live = false, resolv
       if (available.length > 1) {
         state.candidates = available;
         state.stage = 'marketChoice';
-        state.page = 0;
+        state.readPage = 0;
         return '';
       }
       if (available.length === 1) {
